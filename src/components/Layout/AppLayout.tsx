@@ -1,5 +1,16 @@
-import React, { useState } from "react";
-import { Layout, Menu, Badge, Typography, Drawer, Button, Grid } from "antd";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Layout,
+  Menu,
+  Badge,
+  Typography,
+  Drawer,
+  Button,
+  Grid,
+  Splitter,
+  Space,
+  Tooltip,
+} from "antd";
 import {
   DashboardOutlined,
   MobileOutlined,
@@ -10,12 +21,18 @@ import {
   MenuOutlined,
   LogoutOutlined,
   TagOutlined,
+  RobotOutlined,
+  MinusOutlined,
+  PlusOutlined,
+  RightOutlined,
+  HolderOutlined,
 } from "@ant-design/icons";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useTriggeredAlerts } from "../../hooks/useAlerts";
 import { SyncProvider } from "../../hooks/useSync";
 import { useAuthStore } from "../../store/useAuthStore";
 import { SyncProgressDropdown } from "./SyncProgressDropdown";
+import AiAssistantPanel from "../AI/AiAssistantPanel";
 
 const { Header, Sider, Content } = Layout;
 const { Title } = Typography;
@@ -28,12 +45,39 @@ interface Props {
 const AppLayoutContent: React.FC<Props> = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantStarted, setAssistantStarted] = useState(false);
+  const [assistantWidth, setAssistantWidth] = useState(420);
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const assistantEntryRef = useRef<React.ComponentRef<typeof Button>>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { data: triggeredData } = useTriggeredAlerts();
   const logout = useAuthStore((s) => s.logout);
+  const token = useAuthStore((s) => s.token);
+  const username = useAuthStore((s) => s.username);
   const screens = useBreakpoint();
   const isMobile = !screens.md;
+  const docked = !!screens.xl;
+  const splitOpen = docked && assistantOpen;
+  const maxAssistantWidth = Math.max(360, Math.min(640, workspaceWidth - 520));
+  const panelWidth = Math.min(assistantWidth, maxAssistantWidth);
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setWorkspaceWidth(entry.contentRect.width);
+    });
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, []);
+
+  const closeAssistant = () => {
+    setAssistantOpen(false);
+    assistantEntryRef.current?.focus();
+  };
 
   const alertCount = triggeredData?.total ?? 0;
 
@@ -116,7 +160,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
   );
 
   return (
-    <Layout style={{ minHeight: "100vh" }}>
+    <Layout style={{ height: "100dvh", overflow: "hidden" }}>
       {/* Desktop Sider */}
       {!isMobile && (
         <Sider
@@ -170,26 +214,29 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
         style={{
           marginLeft: isMobile ? 0 : collapsed ? 80 : 220,
           transition: "margin-left 0.2s",
+          minWidth: 0,
         }}
       >
         <Header
           style={{
             background: "#fff",
-            padding: "0 16px",
+            padding: isMobile ? "0 8px" : "0 16px",
             display: "flex",
             alignItems: "center",
             boxShadow: "0 1px 4px rgba(0,0,0,0.1)",
-            gap: 12,
+            gap: isMobile ? 8 : 12,
             position: "sticky",
             top: 0,
             zIndex: 99,
             width: "100%",
+            flexShrink: 0,
           }}
         >
           {isMobile && (
             <Button
               type="text"
               icon={<MenuOutlined />}
+              aria-label="Mở điều hướng"
               onClick={() => setDrawerOpen(true)}
               style={{ fontSize: 18 }}
             />
@@ -212,7 +259,8 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
           </Title>
           {alertCount > 0 && (
             <Badge
-              count={`${alertCount} cảnh báo`}
+              count={isMobile ? alertCount : `${alertCount} cảnh báo`}
+              title={`${alertCount} cảnh báo dung lượng`}
               style={{
                 background: "#ff4d4f",
                 cursor: "pointer",
@@ -221,6 +269,23 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               onClick={() => navigate("/alerts")}
             />
           )}
+          <Button
+            ref={assistantEntryRef}
+            className="ai-entry"
+            type={assistantOpen ? "primary" : "default"}
+            icon={<RobotOutlined aria-hidden />}
+            aria-expanded={assistantOpen}
+            aria-controls={
+              docked && assistantStarted ? "ai-assistant-panel" : undefined
+            }
+            aria-haspopup={docked ? undefined : "dialog"}
+            onClick={() => {
+              setAssistantStarted(true);
+              setAssistantOpen((value) => !value);
+            }}
+          >
+            Trợ lý AI
+          </Button>
           <SyncProgressDropdown />
           <Button
             type="text"
@@ -230,20 +295,81 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               navigate("/login");
             }}
             title="Đăng xuất"
+            aria-label="Đăng xuất"
           />
         </Header>
 
-        <Content
-          style={{
-            margin: isMobile ? "12px 8px" : "24px 16px",
-            padding: isMobile ? 12 : 24,
-            background: "#f0f2f5",
-            borderRadius: 8,
-            minHeight: 360,
-          }}
-        >
-          {children}
-        </Content>
+        <div ref={workspaceRef} className="app-workspace">
+          <Splitter
+            className="app-workspace-splitter"
+            draggerIcon={<HolderOutlined aria-hidden />}
+            onResize={(sizes) => {
+              if (splitOpen) setAssistantWidth(sizes[1]);
+            }}
+          >
+            <Splitter.Panel min={splitOpen ? 520 : 0}>
+              <Content
+                className="app-dashboard-scroll"
+                style={{ padding: isMobile ? "12px 8px" : "24px 16px" }}
+              >
+                <div style={{ padding: isMobile ? 12 : 24, minHeight: 360 }}>
+                  {children}
+                </div>
+              </Content>
+            </Splitter.Panel>
+            <Splitter.Panel
+              size={splitOpen ? panelWidth : 0}
+              min={splitOpen ? 360 : 0}
+              max={splitOpen ? maxAssistantWidth : 0}
+              resizable={splitOpen}
+            >
+              {assistantStarted && token ? (
+                <AiAssistantPanel
+                  key={`${username}:${token}`}
+                  open={assistantOpen}
+                  docked={docked}
+                  onClose={closeAssistant}
+                  panelControls={
+                    <Space size={0}>
+                      <Tooltip title="Thu hẹp khung chat">
+                        <Button
+                          type="text"
+                          icon={<MinusOutlined aria-hidden />}
+                          aria-label="Thu hẹp khung chat"
+                          disabled={panelWidth <= 360}
+                          onClick={() =>
+                            setAssistantWidth(Math.max(360, panelWidth - 40))
+                          }
+                        />
+                      </Tooltip>
+                      <Tooltip title="Mở rộng khung chat">
+                        <Button
+                          type="text"
+                          icon={<PlusOutlined aria-hidden />}
+                          aria-label="Mở rộng khung chat"
+                          disabled={panelWidth >= maxAssistantWidth}
+                          onClick={() =>
+                            setAssistantWidth(
+                              Math.min(maxAssistantWidth, panelWidth + 40),
+                            )
+                          }
+                        />
+                      </Tooltip>
+                      <Tooltip title="Thu nhỏ trợ lý AI">
+                        <Button
+                          type="text"
+                          icon={<RightOutlined aria-hidden />}
+                          aria-label="Thu nhỏ trợ lý AI"
+                          onClick={closeAssistant}
+                        />
+                      </Tooltip>
+                    </Space>
+                  }
+                />
+              ) : null}
+            </Splitter.Panel>
+          </Splitter>
+        </div>
       </Layout>
     </Layout>
   );

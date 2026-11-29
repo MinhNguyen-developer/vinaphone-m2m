@@ -35,7 +35,7 @@ import type {
 } from "antd/es/table/interface";
 
 import dayjs from "dayjs";
-import * as XLSX from "xlsx";
+import { SIM_EXPORT_COLUMNS, downloadSimExport, projectSimExportRows } from "../utils/simExport";
 import type { SimCard, SimGroup } from "../types";
 import {
   useSims,
@@ -165,71 +165,10 @@ const DEFAULT_VISIBLE_FILTER_KEYS: FilterKey[] = [
 
 // ─── Export ───────────────────────────────────────────────────────────────
 
-interface ExportColumn {
-  key: string;
-  label: string;
-  getValue: (s: SimCard) => string | number;
-}
-
 const vinaphoneStatusMap = Object.fromEntries(
   VINAPHONE_SIM_STATUS_OPTIONS.map((o) => [o.value, o]),
 );
-
-const ALL_EXPORT_COLUMNS: ExportColumn[] = ALL_COLUMN_KEYS.map((key) => {
-  const label = COLUMN_LABELS[key];
-  const getValue = (s: SimCard): string | number => {
-    switch (key) {
-      case "phone":
-        return s.phoneNumber;
-      case "imsi":
-        return s.imsi ?? "";
-      case "internalImsi":
-        return s.internalImsi ?? "";
-      case "groupName":
-        return s.groupName ?? "";
-      case "contract":
-        return s.contractCode ?? "";
-      case "ratingPlan":
-        return s.ratingPlanName ?? s.productCode;
-      case "sogMembership":
-        if (s.sogIsOwner == null) return "";
-        return s.sogIsOwner ? "Chủ nhóm" : "Thành viên";
-      case "sogMembers":
-        return s.sogGroupId && s.sogIsOwner
-          ? (s.sogGroupName ?? s.sogGroupId)
-          : "";
-      case "usedMB":
-        return s.usedMB;
-      case "activated":
-        return s.activatedDate ?? s.firstUsedAt ?? "";
-      case "vinaphoneStatus":
-        return s.vinaphoneStatus
-          ? (vinaphoneStatusMap[s.vinaphoneStatus]?.label ??
-              s.systemStatus ??
-              s.vinaphoneStatus)
-          : (s.systemStatus ?? "");
-      case "note":
-        return s.note ?? "";
-      case "status":
-        return (
-          VIN_STATUS_OPTIONS.find((o) => o.value === s.status)?.label ??
-          s.status
-        );
-      case "simGroups":
-        return (s.simGroups ?? [])
-          .map((g) => g.group?.name)
-          .filter(Boolean)
-          .join(", ");
-      case "vinaphoneActivatedAt":
-        return s.vinaphoneActivatedAt ?? s.activatedDate ?? "";
-      case "simCode":
-        return s.simCodeLabel ?? "";
-      case "action":
-        return "";
-    }
-  };
-  return { key, label, getValue };
-});
+const ALL_EXPORT_COLUMNS = SIM_EXPORT_COLUMNS;
 
 const DEFAULT_EXPORT_KEYS: ColumnKey[] = [
   "phone",
@@ -264,16 +203,14 @@ const ExportModal: React.FC<ExportModalProps> = ({ open, data, onClose }) => {
     const cols = ALL_EXPORT_COLUMNS.filter((c) =>
       selected.includes(c.key as ColumnKey),
     );
-    const rows = data.map((s) =>
-      Object.fromEntries(cols.map((c) => [c.label, c.getValue(s)])),
-    );
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "SIM");
-    const filename = `sim-m2m-${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(wb, filename);
-    message.success(`Đã xuất ${data.length} SIM → ${filename}`);
-    onClose();
+    try {
+      const rows = projectSimExportRows(data, cols.map((column) => column.key));
+      const filename = downloadSimExport(cols, rows, data.length);
+      message.success(`Đã xuất ${data.length} SIM → ${filename}`);
+      onClose();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Không thể tạo file Excel.");
+    }
   };
 
   return (
@@ -1308,11 +1245,17 @@ const SimManagement: React.FC = () => {
         message.warning("Không có dữ liệu để xuất!");
         return;
       }
-      const { data: all } = await simsApi.getList({
-        ...queryParams,
-        page: 1,
-        pageSize: total,
-      });
+      const all: SimCard[] = [];
+      for (let page = 1; all.length < total; page += 1) {
+        const result = await simsApi.getList({ ...queryParams, page, pageSize: 500 });
+        if (!result.data.length || result.total !== total) {
+          throw new Error("Dữ liệu đã thay đổi trong lúc tải. Vui lòng xuất lại.");
+        }
+        all.push(...result.data);
+      }
+      if (all.length !== total || new Set(all.map((sim) => sim.id)).size !== total) {
+        throw new Error("Dữ liệu xuất không đầy đủ. Vui lòng thử lại.");
+      }
       setExportData(all);
       setExportModalOpen(true);
     } catch {
