@@ -1,8 +1,12 @@
 import { apiClient, getAccessToken } from "./client";
+import { isAiUuid } from "./ai-query";
+import type { AiMessageBody } from "./ai-query";
 
 export interface AiActivity {
   id: string;
-  name: "model" | "search_resources" | "prepare_action" | "export_columns";
+  name:
+    | "model" | "search_resources" | "query_statistics"
+    | "prepare_action" | "export_columns";
   phase: "start" | "end";
   label: string;
   status?: "succeeded" | "failed";
@@ -14,7 +18,11 @@ type Event =
   | { type: "accepted" | "reset" }
   | { type: "text"; text: string }
   | ({ type: "activity" } & AiActivity)
-  | { type: "result"; status: "processing" | "completed" | "failed" }
+  | {
+      type: "result";
+      status: "processing" | "completed" | "failed";
+      canonicalRequestId?: string;
+    }
   | { type: "error"; status: number; message: string };
 export type AiStreamEvent = Event & {
   conversationId: string;
@@ -45,6 +53,7 @@ function parseEvent(
   const v = value as Record<string, unknown>;
   if (v.conversationId !== conversationId || v.requestId !== requestId)
     throw invalid();
+  if (v.canonicalRequestId !== undefined && v.type !== "result") throw invalid();
   const bounded = (s: unknown, max: number) =>
     typeof s === "string" && s.length <= max;
   let valid = false;
@@ -60,7 +69,9 @@ function parseEvent(
       valid = bounded(v.text, 6000);
       break;
     case "result":
-      valid = ["processing", "completed", "failed"].includes(String(v.status));
+      valid =
+        ["processing", "completed", "failed"].includes(String(v.status)) &&
+        (v.canonicalRequestId === undefined || isAiUuid(v.canonicalRequestId));
       break;
     case "error":
       valid =
@@ -76,6 +87,7 @@ function parseEvent(
         [
           "model",
           "search_resources",
+          "query_statistics",
           "prepare_action",
           "export_columns",
         ].includes(String(v.name)) &&
@@ -147,7 +159,7 @@ export async function readAiTurnStream(
 
 export async function streamAiMessage(
   id: string,
-  body: { requestId: string; content: string; importId?: string },
+  body: AiMessageBody,
   onEvent: (event: AiStreamEvent) => void,
   signal: AbortSignal,
 ): Promise<TurnStatus> {

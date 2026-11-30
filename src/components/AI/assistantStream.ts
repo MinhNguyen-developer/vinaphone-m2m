@@ -4,6 +4,7 @@ export interface AssistantStream {
   conversationId: string;
   requestId: string;
   content: string;
+  canonicalRequestId?: string;
   createdAt: string;
   text: string;
   debug: boolean;
@@ -52,7 +53,10 @@ export function reduceAssistantStream(
     case "reset":
       return { ...state, text: "" };
     case "result":
-      return { ...state, terminal: event.status };
+      return {
+        ...state, terminal: event.status,
+        ...(event.canonicalRequestId ? { canonicalRequestId: event.canonicalRequestId } : {}),
+      };
     case "error":
       return { ...state, text: "", interrupted: true };
     case "activity": {

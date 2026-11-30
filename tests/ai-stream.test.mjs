@@ -298,3 +298,21 @@ test("dropping multiple files on the real import dialog never reads a first-file
     "multiple files must be rejected before any file.arrayBuffer call",
   );
 });
+
+test('query activity and canonical result recovery keep incoming SSE identity strict', async () => {
+  const { readAiTurnStream } = load('../src/api/ai-stream.ts', replacements);
+  const canonicalRequestId = '00000000-0000-4000-8000-000000000006';
+  const events = [];
+  await readAiTurnStream(bytesStream([frame({ type: 'activity', id: 'q', name: 'query_statistics', phase: 'start', label: 'Thống kê' }), frame({ type: 'result', status: 'processing', canonicalRequestId })]), 'conversation', 'request', (e) => events.push(e));
+  assert.equal(events.at(-1).canonicalRequestId, canonicalRequestId);
+  for (const event of [
+    { type: 'result', status: 'completed', canonicalRequestId: 'bad' },
+    { type: 'result', status: 'completed', canonicalRequestId: null },
+    { type: 'text', text: 'foreign', requestId: canonicalRequestId },
+    { type: 'text', text: 'foreign', canonicalRequestId },
+  ]) await assert.rejects(readAiTurnStream(bytesStream([frame(event), frame({ type: 'result', status: 'completed' })]), 'conversation', 'request', () => {}));
+  const { startAssistantStream, reduceAssistantStream } = load('../src/components/AI/assistantStream.ts');
+  const recovered = reduceAssistantStream(startAssistantStream('conversation', 'request', 'choice'), envelope({ type: 'result', status: 'processing', canonicalRequestId }));
+  assert.equal(recovered.requestId, 'request');
+  assert.equal(recovered.canonicalRequestId, canonicalRequestId);
+});

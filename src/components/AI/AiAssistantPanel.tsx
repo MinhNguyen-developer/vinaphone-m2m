@@ -32,9 +32,12 @@ import { streamAiMessage } from "../../api/ai-stream";
 import { startAssistantStream, reduceAssistantStream } from "./assistantStream";
 import type { AssistantStream } from "./assistantStream";
 import AiActivityTrace from "./AiActivityTrace";
+import { AiQueryCard } from "./AiQueryCard";
+import { AiResourceChoice } from "./AiResourceChoice";
 import { getChatDropFile } from "./chatFileDrop";
-import type { AiImportSummary, AiMessageView } from "../../api/ai.api";
-import { actionsForMessage, shouldPollConversation } from "./assistantState";
+import type { AiImportSummary, AiMessageView, AiResourceSelection } from "../../api/ai.api";
+import { actionsForMessage, shouldPollConversation, pendingAiRequest, aiMessageBody, matchesAiRequest } from "./assistantState";
+import type { PendingAiRequest } from "./assistantState";
 import { useAiRequests } from "./useAiRequests";
 import "./assistant.css";
 
@@ -116,12 +119,7 @@ export default function AiAssistantPanel({
       null,
     ),
     [importPage, setImportPage] = useState(1);
-  const [pendingRequest, setPendingRequest] = useState<{
-    conversationId: string;
-    requestId: string;
-    content: string;
-    importId?: string;
-  } | null>(null);
+  const [pendingRequest, setPendingRequest] = useState<PendingAiRequest | null>(null);
   const pendingRef = useRef(false);
   const queryClient = useQueryClient();
   const begin = useAiRequests();
@@ -226,9 +224,9 @@ export default function AiAssistantPanel({
     }
   };
 
-  const send = async (content: string, retry = false) => {
+  const send = async (content: string, retry = false, selection?: AiResourceSelection) => {
     const trimmed = content.trim();
-    if (!trimmed || busy || pendingRef.current || trimmed.length > 6_000)
+    if (!trimmed || busy || detail.data?.archivedAt || pendingRef.current || trimmed.length > 6_000)
       return;
     const request = begin();
     pendingRef.current = true;
@@ -246,27 +244,23 @@ export default function AiAssistantPanel({
       const body =
         retry && pendingRequest && pendingRequest.conversationId === id
           ? pendingRequest
-          : {
-              conversationId: id,
-              requestId: crypto.randomUUID(),
-              content: trimmed,
-              ...(selectedImport ? { importId: selectedImport.id } : {}),
-            };
+          : pendingAiRequest(id, crypto.randomUUID(), trimmed, selectedImport?.id, selection);
       setPendingRequest(body);
       setMessagePage(1);
       setStream(startAssistantStream(id, body.requestId, body.content));
       const status = await streamAiMessage(
         id,
-        {
-          requestId: body.requestId,
-          content: body.content,
-          ...(body.importId ? { importId: body.importId } : {}),
-        },
+        aiMessageBody(body),
         (event) => {
           if (!request.current()) return;
           setStream((before) =>
             before ? reduceAssistantStream(before, event) : before,
           );
+          if (event.type === "result" && event.canonicalRequestId) {
+            const canonicalRequestId = event.canonicalRequestId;
+            setPendingRequest((before) => before?.conversationId === id && before.requestId === body.requestId
+              ? { ...before, canonicalRequestId } : before);
+          }
           if (event.type === "accepted") {
             void queryClient.invalidateQueries({
               queryKey: ["ai", sessionId, "conversation", id],
@@ -345,6 +339,7 @@ export default function AiAssistantPanel({
         queryKey: ["ai", sessionId, "conversation", id],
       });
       queryClient.removeQueries({ queryKey: ["ai", sessionId, "imports", id] });
+      queryClient.removeQueries({ queryKey: ["ai", sessionId, "query-result", id] });
       // Remove the deleted item before clearing selection; the selection effect must not pick it again.
       queryClient.setQueriesData<{ data: { id: string }[]; total: number }>(
         { queryKey: ["ai", sessionId, "conversations"] },
@@ -401,7 +396,7 @@ export default function AiAssistantPanel({
   const knownPending =
     pendingRequest &&
     visibleMessages.find(
-      (message) => message.requestId === pendingRequest.requestId,
+      (message) => matchesAiRequest(pendingRequest, message),
     );
   const actions = detail.data?.actions ?? [];
   const currentStream =
@@ -413,7 +408,7 @@ export default function AiAssistantPanel({
     !visibleMessages.some(
       (message) =>
         message.role === "assistant" &&
-        message.requestId === currentStream.requestId,
+        matchesAiRequest(currentStream, message),
     );
   const content = (
     <div
@@ -635,6 +630,18 @@ export default function AiAssistantPanel({
                 onChoose={send}
               />
             ) : null}
+            {message.role === "assistant" && conversationId ? <>
+              {message.queryResults?.map((result) => <AiQueryCard
+                key={result.id} sessionId={sessionId} conversationId={conversationId}
+                messageId={message.id} result={result}
+              />)}
+              {message.resolution ? <AiResourceChoice
+                messageId={message.id} resolution={message.resolution}
+                disabled={busy || !!detail.data?.archivedAt}
+                onChoose={(selection) => send("Chọn phạm vi đã chỉ định", false, selection)}
+                onReenter={() => inputRef.current?.focus({ preventScroll: true })}
+              /> : null}
+            </> : null}
             <Suspense fallback={<Spin description="Đang tải tác vụ…" />}>
               {actionsForMessage(message, actions).map((action) => (
                 <AiActionCard
@@ -651,7 +658,7 @@ export default function AiAssistantPanel({
         !visibleMessages.some(
           (message) =>
             message.role === "user" &&
-            message.requestId === currentStream.requestId,
+            matchesAiRequest(currentStream, message),
         ) ? (
           <article className="ai-message ai-message-user">
             <Typography.Text strong>Bạn</Typography.Text>

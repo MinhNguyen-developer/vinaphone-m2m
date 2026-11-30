@@ -1,4 +1,7 @@
 import axios from "axios";
+import { readAiQueryPage, readAiQuerySummary, readAiResolution, validateAiQueryPageRequest } from "./ai-query";
+import type { AiMessageBody, AiQueryPage, AiQuerySummary, AiResolutionView } from "./ai-query";
+export type { AiMessageBody, AiQueryPage, AiQuerySummary, AiResolutionView, AiResourceSelection } from "./ai-query";
 import { AiStreamError } from "./ai-stream";
 import { apiClient } from "./client";
 import type { SimExportColumn, SimExportRow } from "../utils/simExport";
@@ -39,6 +42,8 @@ export interface AiMessageView {
   requestId: string;
   createdAt: string;
   actionId?: string;
+  queryResults?: AiQuerySummary[];
+  resolution?: AiResolutionView;
   exportColumns?: SimExportColumn[];
   importId?: string;
   importName?: string;
@@ -113,16 +118,37 @@ export const aiApi = {
     page = 1,
     signal?: AbortSignal,
   ): Promise<AiConversationDetail> {
-    return (
+    const detail: AiConversationDetail = (
       await apiClient.get(conversationPath(id), {
-        params: { page, pageSize: 50 },
-        signal,
+        params: { page, pageSize: 50 }, signal,
       })
     ).data;
+    return { ...detail, messages: detail.messages.map((message) => {
+      if (message.queryResults !== undefined && (!Array.isArray(message.queryResults) || message.queryResults.length > 8))
+        throw new Error("Kết quả trợ lý không hợp lệ. Hãy tải lại trạng thái.");
+      const queryResults = message.queryResults?.map(readAiQuerySummary);
+      if (queryResults && new Set(queryResults.map((result) => result.id)).size !== queryResults.length)
+        throw new Error("Kết quả trợ lý không hợp lệ. Hãy tải lại trạng thái.");
+      return { ...message,
+        ...(queryResults === undefined ? {} : { queryResults }),
+        ...(message.resolution === undefined ? {} : { resolution: readAiResolution(message.resolution) }),
+      };
+    }) };
+  },
+  async getQueryResult(
+    id: string, messageId: string, resultId: string,
+    page = 1, pageSize = 20, signal?: AbortSignal,
+  ): Promise<AiQueryPage> {
+    validateAiQueryPageRequest(page, pageSize);
+    const response = await apiClient.get(
+      `${conversationPath(id)}/messages/${encodeURIComponent(messageId)}/results/${encodeURIComponent(resultId)}`,
+      { params: { page, pageSize }, signal },
+    );
+    return readAiQueryPage(response.data, resultId, page, pageSize);
   },
   async sendMessage(
     id: string,
-    body: { requestId: string; content: string; importId?: string },
+    body: AiMessageBody,
     signal?: AbortSignal,
   ): Promise<{ conversationId: string; requestId: string; status: string }> {
     return (
