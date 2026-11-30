@@ -19,9 +19,8 @@ import type { MonthlyDataUsage, SimCard, SimGroup } from "../types";
 import { useMasterSims } from "../hooks/useMasterSims";
 import SimGroupMembersModal from "../components/SIM/SimGroupMembersModal";
 import SimMasterMembersModal from "../components/SIM/SimMasterMembersModal";
-import dayjs from "dayjs";
-import formatNumber from "../utils/formatNumber";
-import { getProgressRemainingColor } from "../utils";
+import { formatMB, getCurrentMonth, getProgressRemainingColor } from "../utils";
+import { getMonthlyUsage } from "../utils/syncRuns";
 import { DebouncedInput } from "../components/DebouncedInput";
 import { CustomTableFilter } from "../components/CustomTableFilter";
 import { ServerSelect } from "../components/ServerSelect";
@@ -59,10 +58,6 @@ const MasterSims: React.FC = () => {
   const [modalSimId, setModalSimId] = useState<string | null>(null);
   const [groupModalId, setGroupModalId] = useState<string | null>(null);
   const [groupModalName, setGroupModalName] = useState<string | null>(null);
-  const [clientSort, setClientSort] = useState<{
-    key: string;
-    order: "ascend" | "descend";
-  } | null>(null);
 
   // ── Filter fields ─────────────────────────────────────────────────────
   const filterFields = useMemo<FilterField<FilterKey, any>[]>(
@@ -157,48 +152,23 @@ const MasterSims: React.FC = () => {
     setPagination((prev) => ({ ...prev, current: 1 }));
   }, [nonSortFilterKey]);
 
+  const currentMonth = getCurrentMonth();
+
   // ── Query params ──────────────────────────────────────────────────────
-  const queryParams = useMemo(() => {
-    const toNum = (v: unknown) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : undefined;
-    };
-    return {
-      page: pagination.current,
-      pageSize: pagination.pageSize,
-      search: (filterValues.search as string) || undefined,
-      contractCode: (filterValues.contractCode as string) || undefined,
-      ratingPlanId: toNum(filterValues.ratingPlanId),
-      groupName: (filterValues.groupName as string) || undefined,
-      sort: (filterValues.sort as string) || undefined,
-    };
-  }, [filterValues, pagination]);
+  const ratingPlanId = Number(filterValues.ratingPlanId);
+  const queryParams = {
+    month: currentMonth,
+    page: pagination.current,
+    pageSize: pagination.pageSize,
+    search: (filterValues.search as string) || undefined,
+    contractCode: (filterValues.contractCode as string) || undefined,
+    ratingPlanId: Number.isFinite(ratingPlanId) ? ratingPlanId : undefined,
+    groupName: (filterValues.groupName as string) || undefined,
+    sort: (filterValues.sort as string) || undefined,
+  };
 
   const { data: { data: members = [], total } = {}, isLoading } =
     useMasterSims(queryParams);
-
-  const currentMonth = dayjs().format("YYYY-MM");
-  const displayMembers = useMemo(() => {
-    if (!clientSort) return members;
-    const dir = clientSort.order === "ascend" ? 1 : -1;
-    return [...members].sort((a, b) => {
-      if (clientSort.key === "remainingMB") {
-        const getRemaining = (r: SimCard) => {
-          const u = r.monthlyDataUsages?.find((x) => x.month === currentMonth);
-          if (!u || u.totalData == null) return -Infinity;
-          return (u.totalData ?? 0) - (u.dataUsedMB ?? 0);
-        };
-        return (getRemaining(a) - getRemaining(b)) * dir;
-      }
-      if (clientSort.key === "currentUsedMB") {
-        const getUsed = (r: SimCard) =>
-          r.monthlyDataUsages?.find((x) => x.month === currentMonth)
-            ?.dataUsedMB ?? -Infinity;
-        return (getUsed(a) - getUsed(b)) * dir;
-      }
-      return 0;
-    });
-  }, [members, clientSort, currentMonth]);
 
   // ── Table change (pagination + sort) ─────────────────────────────────
   const handleTableChange = (
@@ -206,21 +176,16 @@ const MasterSims: React.FC = () => {
     _filters: Record<string, unknown>,
     sorter: SorterResult<SimCard> | SorterResult<SimCard>[],
   ) => {
-    setPagination(newPagination);
     const s = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (s.columnKey === "remainingMB" || s.columnKey === "currentUsedMB") {
-      setClientSort(
-        s.order ? { key: String(s.columnKey), order: s.order } : null,
-      );
-      setFilterValue("sort", "");
-      return;
-    }
-    setClientSort(null);
-    const sortValue =
-      s.columnKey && s.order
-        ? `${String(s.columnKey)}:${s.order === "ascend" ? "asc" : "desc"}`
-        : undefined;
-    setFilterValue("sort", sortValue ?? "");
+    const sortValue = s.columnKey && s.order
+      ? `${String(s.columnKey)}:${s.order === "ascend" ? "asc" : "desc"}`
+      : "";
+    setPagination(previous => ({
+      ...previous,
+      ...newPagination,
+      current: sortValue !== (filterValues.sort ?? "") ? 1 : newPagination.current,
+    }));
+    setFilterValue("sort", sortValue);
   };
 
   const sortStr = filterValues.sort as string | undefined;
@@ -341,26 +306,25 @@ const MasterSims: React.FC = () => {
       title: "Dung lượng sử dụng còn lại",
       key: "remainingMB",
       sorter: true,
-      sortOrder: clientSort?.key === "remainingMB" ? clientSort.order : null,
+      sortOrder: sortOrder("remainingMB"),
       render: (_v, record) => {
         const currentUsage = record.monthlyDataUsages?.find(
           (u) => u.month === currentMonth,
         );
-        if (!currentUsage || currentUsage.totalData == null)
-          return <Text type="secondary">—</Text>;
-        const remaining =
-          (currentUsage.totalData ?? 0) - (currentUsage.dataUsedMB ?? 0);
+        const pair = getMonthlyUsage(currentUsage);
+        if (!pair) return <Text type="secondary">—</Text>;
+        const { used, total, remaining } = pair;
         return (
           <Text
             style={{
               color: getProgressRemainingColor({
-                total: currentUsage.totalData,
-                used: currentUsage.dataUsedMB ?? 0,
+                total,
+                used,
               }),
               fontSize: 11,
             }}
           >
-            {formatNumber(remaining)} MB
+            {formatMB(remaining)}
           </Text>
         );
       },
@@ -370,17 +334,17 @@ const MasterSims: React.FC = () => {
       dataIndex: "monthlyDataUsages",
       key: "currentUsedMB",
       sorter: true,
-      sortOrder: clientSort?.key === "currentUsedMB" ? clientSort.order : null,
+      sortOrder: sortOrder("currentUsedMB"),
       render: (v?: MonthlyDataUsage[]) => {
         const currentUsage = v?.find((u) => u.month === currentMonth);
-        if (!currentUsage) return <Text type="secondary">—</Text>;
-        const used = currentUsage.dataUsedMB ?? 0;
-        const total = currentUsage.totalData;
-        if (!total)
-          return <Text style={{ fontSize: 11 }}>{formatNumber(used)} MB</Text>;
+        const pair = getMonthlyUsage(currentUsage);
+        if (!pair) return <Text type="secondary">—</Text>;
+        const { used, total } = pair;
+        if (total === 0)
+          return <Text style={{ fontSize: 11 }}>{formatMB(used)} / {formatMB(total)}</Text>;
         const pct = Math.min(Math.round((used / total) * 100), 100);
         return (
-          <Tooltip title={`${formatNumber(used)} / ${formatNumber(total)} MB`}>
+          <Tooltip title={`${formatMB(used)} / ${formatMB(total)}`}>
             <Progress
               percent={pct}
               size="small"
@@ -389,7 +353,7 @@ const MasterSims: React.FC = () => {
                 <span
                   style={{ color: getProgressRemainingColor({ total, used }) }}
                 >
-                  {formatNumber(used)}/{formatNumber(total)}
+                  {formatMB(used)}/{formatMB(total)}
                 </span>
               )}
               style={{ minWidth: 140 }}
@@ -455,7 +419,7 @@ const MasterSims: React.FC = () => {
           title={() => (
             <Title level={5}>{`Tổng: ${total ?? 0} thuê bao`}</Title>
           )}
-          dataSource={displayMembers}
+          dataSource={members}
           columns={columns}
           scroll={{ x: "max-content" }}
           rowKey="id"

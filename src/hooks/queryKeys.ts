@@ -9,6 +9,13 @@ import type {
 } from "../types";
 
 export const queryKeys = {
+  syncRuns: {
+    all: ["sync-runs"] as const,
+    lists: ["sync-runs", "list"] as const,
+    list: (params: object) => ["sync-runs", "list", params] as const,
+    detail: (id: string) => ["sync-runs", "detail", id] as const,
+    issues: (id: string, params: object) => ["sync-runs", "issues", id, params] as const,
+  },
   dashboard: {
     overview: ["dashboard", "overview"] as const,
     simsByRatingPlan: ["dashboard", "sims-by-rating-plan"] as const,

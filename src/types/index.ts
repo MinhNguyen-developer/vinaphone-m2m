@@ -275,6 +275,7 @@ export interface QueryGroupDevicesParams extends QueryPaginatedparams {
 }
 
 export interface QueryMasterSimParams extends QueryPaginatedparams {
+  month?: string;
   search?: string;
   msisdn?: string;
   imsi?: string;

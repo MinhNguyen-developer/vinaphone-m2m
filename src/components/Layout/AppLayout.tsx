@@ -14,6 +14,8 @@ import {
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useTriggeredAlerts } from "../../hooks/useAlerts";
 import { SyncProvider } from "../../hooks/useSync";
+import { SyncRunsProvider } from "../../hooks/useSyncRuns";
+import { SyncControl } from "../Sync/SyncControl";
 import { useAuthStore } from "../../store/useAuthStore";
 import { SyncProgressDropdown } from "./SyncProgressDropdown";
 
@@ -76,6 +78,11 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
       key: "/history",
       icon: <HistoryOutlined />,
       label: <Link to="/history">Lịch sử sử dụng</Link>,
+    },
+    {
+      key: "/sync-runs",
+      icon: <HistoryOutlined />,
+      label: <Link to="/sync-runs">Lịch sử đồng bộ</Link>,
     },
   ];
 
@@ -175,11 +182,11 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
         <Header
           style={{
             background: "#fff",
-            padding: "0 16px",
+            padding: isMobile ? "0 8px" : "0 16px",
             display: "flex",
             alignItems: "center",
             boxShadow: "0 1px 4px rgba(0,0,0,0.1)",
-            gap: 12,
+            gap: isMobile ? 4 : 12,
             position: "sticky",
             top: 0,
             zIndex: 99,
@@ -191,7 +198,8 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               type="text"
               icon={<MenuOutlined />}
               onClick={() => setDrawerOpen(true)}
-              style={{ fontSize: 18 }}
+              aria-label="Mở menu điều hướng"
+              style={{ fontSize: 18, minWidth: 44, height: 44 }}
             />
           )}
           <Title
@@ -210,7 +218,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               ? "Vinaphone M2M"
               : "Hệ thống quản lý SIM M2M – Vinaphone"}
           </Title>
-          {alertCount > 0 && (
+          {!isMobile && alertCount > 0 && (
             <Badge
               count={`${alertCount} cảnh báo`}
               style={{
@@ -221,6 +229,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               onClick={() => navigate("/alerts")}
             />
           )}
+          <SyncControl />
           <SyncProgressDropdown />
           <Button
             type="text"
@@ -230,6 +239,8 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               navigate("/login");
             }}
             title="Đăng xuất"
+            aria-label="Đăng xuất"
+            style={{ minWidth: 44, height: 44 }}
           />
         </Header>
 
@@ -251,7 +262,9 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
 
 const AppLayout: React.FC<Props> = ({ children }) => (
   <SyncProvider>
-    <AppLayoutContent>{children}</AppLayoutContent>
+    <SyncRunsProvider>
+      <AppLayoutContent>{children}</AppLayoutContent>
+    </SyncRunsProvider>
   </SyncProvider>
 );
 
