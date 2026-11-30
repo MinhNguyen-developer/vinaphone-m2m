@@ -82,7 +82,7 @@ export function readAiQuerySummary(value: unknown): AiQuerySummary {
   });
   unique(summary.map((s) => s.key));
   return {
-    id: uuid(v.id), title: text(v.title, 512), description: text(v.description),
+    id: uuid(v.id), title: text(v.title, 512), description: text(v.description, 12000),
     readAt, total: count(v.total), notices: notices(v.notices), summary,
   };
 }

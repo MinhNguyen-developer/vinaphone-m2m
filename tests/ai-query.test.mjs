@@ -15,6 +15,32 @@ const summary = { id: ids.result, title: 'SIM', description: 'Nhóm VN38 · thá
 const page = (overrides = {}) => ({ ...summary, version: 1, columns: [{ key: 'phone', label: 'SĐT' }, { key: 'monthlyUsedMB', label: 'MB' }, { key: 'firstUsedAt', label: 'Lần đầu' }, { key: 'status', label: 'Nội bộ' }, { key: 'vinaphoneStatus', label: 'VNPT' }], rows: [{ id: 'row1', phone: '001234', monthlyUsedMB: 0 }, { id: 'row2', phone: '<img src=x onerror=alert(1)>', monthlyUsedMB: null }], page: 1, pageSize: 20, ...overrides });
 const resolution = (overrides = {}) => ({ id: ids.resolution, resource: 'groups', requested: 'VN37', slot: 'filters.groups.0', candidates: [{ id: ids.candidate, label: 'VN38', simCount: 26 }], notices: ['Không tự thay thế tên yêu cầu'], status: 'pending', ...overrides });
 
+for (const boundary of ['history', 'result page']) {
+  test(`${boundary} accepts backend query descriptions above 6000 through 12000 characters`, async () => {
+    let description;
+    const { aiApi } = load('../src/api/ai.api.ts', { './client': { apiClient: { get: async () => ({ data: boundary === 'history'
+      ? { messages: [{ id: ids.message, queryResults: [{ ...summary, description }] }] }
+      : page({ description }) }) } } });
+    for (const length of [6538, 12000]) {
+      description = 'A'.repeat(length);
+      const result = boundary === 'history'
+        ? (await aiApi.getConversation(ids.conversation)).messages[0].queryResults[0]
+        : await aiApi.getQueryResult(ids.conversation, ids.message, ids.result, 1, 20);
+      assert.equal(result.description, description);
+    }
+  });
+
+  test(`${boundary} rejects query descriptions above the backend 12000-character limit`, async () => {
+    const description = 'A'.repeat(12001);
+    const { aiApi } = load('../src/api/ai.api.ts', { './client': { apiClient: { get: async () => ({ data: boundary === 'history'
+      ? { messages: [{ id: ids.message, queryResults: [{ ...summary, description }] }] }
+      : page({ description }) }) } } });
+    await assert.rejects(boundary === 'history'
+      ? aiApi.getConversation(ids.conversation)
+      : aiApi.getQueryResult(ids.conversation, ids.message, ids.result, 1, 20), /hợp lệ/i);
+  });
+}
+
 // Catches accidental model/send transport, missing scope or malformed response acceptance.
 test('query paging uses the authenticated read client with full scope, bounds and AbortSignal', async () => {
   const calls = [], signal = new AbortController().signal;
@@ -38,6 +64,7 @@ test('query reader rejects wrong identity/page, unsafe cells and bounds, preserv
     { total: 0 }, { rows: [{ id: 'r', phone: 123 }] }, { rows: [{ id: 'r', phone: { html: 'x' } }] },
     { rows: [{ id: 'r' }, { id: 'r' }] }, { rows: Array.from({ length: 21 }, (_, i) => ({ id: String(i) })) },
     { columns: [{ key: 'phone', label: 'A' }, { key: 'phone', label: 'B' }] }, { summary: [{ key: 'n', label: 'N', value: Infinity }] },
+    { title: 'A'.repeat(513) }, { notices: ['A'.repeat(6001)] }, { rows: [{ id: 'r', phone: 'A'.repeat(6001) }] },
   ]) { response = page(bad); await assert.rejects(read(), /hợp lệ/i); }
 });
 
