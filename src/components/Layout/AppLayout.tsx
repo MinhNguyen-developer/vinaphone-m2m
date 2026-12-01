@@ -30,6 +30,8 @@ import {
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useTriggeredAlerts } from "../../hooks/useAlerts";
 import { SyncProvider } from "../../hooks/useSync";
+import { SyncRunsProvider } from "../../hooks/useSyncRuns";
+import { SyncControl } from "../Sync/SyncControl";
 import { useAuthStore } from "../../store/useAuthStore";
 import { SyncProgressDropdown } from "./SyncProgressDropdown";
 import AiAssistantPanel from "../AI/AiAssistantPanel";
@@ -120,6 +122,11 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
       key: "/history",
       icon: <HistoryOutlined />,
       label: <Link to="/history">Lịch sử sử dụng</Link>,
+    },
+    {
+      key: "/sync-runs",
+      icon: <HistoryOutlined />,
+      label: <Link to="/sync-runs">Lịch sử đồng bộ</Link>,
     },
   ];
 
@@ -236,9 +243,9 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
             <Button
               type="text"
               icon={<MenuOutlined />}
-              aria-label="Mở điều hướng"
               onClick={() => setDrawerOpen(true)}
-              style={{ fontSize: 18 }}
+              aria-label="Mở menu điều hướng"
+              style={{ fontSize: 18, minWidth: 44, height: 44 }}
             />
           )}
           <Title
@@ -257,7 +264,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
               ? "Vinaphone M2M"
               : "Hệ thống quản lý SIM M2M – Vinaphone"}
           </Title>
-          {alertCount > 0 && (
+          {!isMobile && alertCount > 0 && (
             <Badge
               count={isMobile ? alertCount : `${alertCount} cảnh báo`}
               title={`${alertCount} cảnh báo dung lượng`}
@@ -286,6 +293,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
           >
             Trợ lý AI
           </Button>
+          <SyncControl />
           <SyncProgressDropdown />
           <Button
             type="text"
@@ -296,6 +304,7 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
             }}
             title="Đăng xuất"
             aria-label="Đăng xuất"
+            style={{ minWidth: 44, height: 44 }}
           />
         </Header>
 
@@ -377,7 +386,9 @@ const AppLayoutContent: React.FC<Props> = ({ children }) => {
 
 const AppLayout: React.FC<Props> = ({ children }) => (
   <SyncProvider>
-    <AppLayoutContent>{children}</AppLayoutContent>
+    <SyncRunsProvider>
+      <AppLayoutContent>{children}</AppLayoutContent>
+    </SyncRunsProvider>
   </SyncProvider>
 );
 

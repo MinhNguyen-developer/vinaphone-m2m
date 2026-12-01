@@ -56,7 +56,6 @@ import { type FilterField, useFilters } from "../hooks/useFilters";
 import { useGroupSims } from "../hooks/useGroupSims";
 import { DebouncedInput } from "../components/DebouncedInput";
 import { CustomTableFilter } from "../components/CustomTableFilter";
-import { SyncPanel } from "../components/SyncPanel";
 import {
   VIN_STATUS_OPTIONS,
   VINAPHONE_SIM_STATUS_OPTIONS,
@@ -1286,7 +1285,6 @@ const SimManagement: React.FC = () => {
         </Title>
       </div>
 
-      <SyncPanel />
 
       {/* Filters */}
       <Card style={{ marginBottom: 12 }}>
