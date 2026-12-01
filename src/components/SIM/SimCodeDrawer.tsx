@@ -11,7 +11,7 @@ import {
   Upload,
   message,
 } from "antd";
-import { PlusOutlined, UploadOutlined } from "@ant-design/icons";
+import { MinusOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import type { RcFile } from "antd/es/upload";
 import type { SimCodeItem } from "../../api/simCodes.api";
 import {
@@ -22,7 +22,10 @@ import {
 import { useAllSims } from "../../hooks/useSims";
 import type { SimTransferItem } from "../Group/TableTransfer";
 import TableTransfer from "../Group/TableTransfer";
-import { resolveSimIdentifiers } from "../../utils/simIdentifiers";
+import {
+  removeSimIdentifiers,
+  resolveSimIdentifiers,
+} from "../../utils/simIdentifiers";
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -73,7 +76,8 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
 
   const membersLoading = mode === "edit" && existingSimIds === undefined;
   const loadError = simsError || (mode === "edit" && membersError);
-  const canEditSims = !simsLoading && !membersLoading && !loadError;
+  const canEditSims =
+    !simsLoading && !membersLoading && !loadError && !creating && !updating;
 
   const dataSource: SimTransferItem[] = useMemo(
     () =>
@@ -127,7 +131,8 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
     if (!canEditSims) return false;
     const reader = new FileReader();
     reader.onload = (e) => {
-      addSims((e.target?.result as string) ?? "");
+      setPhoneInput((e.target?.result as string) ?? "");
+      message.info("Đã nạp file. Chọn Thêm hoặc Xoá để áp dụng danh sách SIM.");
     };
     reader.onerror = () =>
       message.error("Không thể đọc file. Vui lòng thử lại.");
@@ -138,6 +143,20 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
   const handleAddByPhone = () => {
     if (!canEditSims) return;
     setPhoneInput(addSims(phoneInput).join("\n"));
+  };
+
+  const handleRemoveByPhone = () => {
+    if (!canEditSims) return;
+    const { remainingIds, removedCount, notSelectedCount, notFound } =
+      removeSimIdentifiers(phoneInput, allSims, targetKeys);
+    setTargetKeys(remainingIds);
+    setPhoneInput(notFound.join("\n"));
+    if (removedCount)
+      message.success(`Đã gỡ ${removedCount} SIM khỏi danh sách mã SIM đang chọn`);
+    if (notSelectedCount)
+      message.info(`${notSelectedCount} SIM không nằm trong mã SIM đang chọn`);
+    if (notFound.length)
+      message.warning(`Không tìm thấy: ${notFound.join(", ")}`);
   };
 
   const handleSubmit = async () => {
@@ -197,7 +216,7 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
             <Alert
               type="error"
               showIcon
-              title="Không tải được danh sách SIM. Vui lòng tải lại trước khi thêm hoặc lưu."
+              title="Không tải được danh sách SIM. Vui lòng tải lại trước khi thay đổi hoặc lưu."
               action={
                 <Button
                   size="small"
@@ -229,7 +248,7 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
               </p>
               <p className="ant-upload-hint">
                 File CSV 1 cột, không có tiêu đề, mỗi dòng 1 số điện thoại hoặc
-                IMSI nội bộ (10 số cuối)
+                IMSI nội bộ (10 số cuối). File sẽ được nạp vào ô nhập bên dưới.
               </p>
             </Upload.Dragger>
             <Divider plain style={{ margin: "4px 0" }}>
@@ -247,15 +266,29 @@ const SimCodeDrawer: React.FC<SimCodeDrawerProps> = ({
               onChange={(e) => setPhoneInput(e.target.value)}
               style={{ marginTop: 4, fontFamily: "monospace", fontSize: 12 }}
             />
-            <Button
-              icon={<PlusOutlined />}
-              size="small"
-              style={{ marginTop: 6 }}
-              disabled={!canEditSims || !phoneInput.trim()}
-              onClick={handleAddByPhone}
-            >
-              Thêm vào mã SIM
-            </Button>
+            <Space wrap style={{ marginTop: 8 }}>
+              <Button
+                icon={<PlusOutlined />}
+                size="small"
+                disabled={!canEditSims || !phoneInput.trim()}
+                onClick={handleAddByPhone}
+              >
+                Thêm vào mã SIM
+              </Button>
+              <Button
+                danger
+                icon={<MinusOutlined />}
+                size="small"
+                disabled={!canEditSims || !phoneInput.trim() || !targetKeys.length}
+                onClick={handleRemoveByPhone}
+              >
+                Xoá khỏi mã SIM
+              </Button>
+            </Space>
+            <Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+              Thay đổi danh sách SIM chỉ được lưu khi bấm “
+              {mode === "create" ? "Tạo mã SIM" : "Lưu thay đổi"}”.
+            </Text>
           </div>
           <Divider plain style={{ margin: "8px 0" }} />
           <TableTransfer

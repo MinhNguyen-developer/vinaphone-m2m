@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveSimIdentifiers } from "../src/utils/simIdentifiers.ts";
+import {
+  removeSimIdentifiers,
+  resolveSimIdentifiers,
+} from "../src/utils/simIdentifiers.ts";
 
 const sims = [
   {
@@ -48,6 +51,52 @@ test("reports only unknown identifiers and preserves exact matching and leading 
 test("empty input does not select any SIM", () => {
   assert.deepEqual(resolveSimIdentifiers(" \n,;\r\t", sims), {
     simIds: [],
+    notFound: [],
+  });
+});
+
+test("removes only selected SIMs matched by phone or internal IMSI and counts each SIM once", () => {
+  const selectedIds = ["sim-1", "sim-2", "unlisted-sim"];
+
+  assert.deepEqual(
+    removeSimIdentifiers(
+      "84912345678\n1234567890,84912345678;unknown;unknown",
+      sims,
+      selectedIds,
+    ),
+    {
+      remainingIds: ["sim-2", "unlisted-sim"],
+      removedCount: 1,
+      notSelectedCount: 0,
+      notFound: ["unknown"],
+    },
+  );
+  assert.deepEqual(selectedIds, ["sim-1", "sim-2", "unlisted-sim"]);
+});
+
+test("distinguishes SIMs outside the current selection from unknown identifiers", () => {
+  assert.deepEqual(
+    removeSimIdentifiers("9876543210;missing", sims, ["sim-1"]),
+    {
+      remainingIds: ["sim-1"],
+      removedCount: 0,
+      notSelectedCount: 1,
+      notFound: ["missing"],
+    },
+  );
+});
+
+test("can remove the last SIM and treats blank input as a no-op", () => {
+  assert.deepEqual(removeSimIdentifiers("9876543210", sims, ["sim-2"]), {
+    remainingIds: [],
+    removedCount: 1,
+    notSelectedCount: 0,
+    notFound: [],
+  });
+  assert.deepEqual(removeSimIdentifiers(" \n,;\t", sims, ["sim-1"]), {
+    remainingIds: ["sim-1"],
+    removedCount: 0,
+    notSelectedCount: 0,
     notFound: [],
   });
 });

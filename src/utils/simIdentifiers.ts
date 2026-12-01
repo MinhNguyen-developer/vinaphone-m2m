@@ -27,3 +27,20 @@ export function resolveSimIdentifiers(
   }
   return { simIds: [...simIds], notFound };
 }
+
+/** Remove matching SIMs from a draft selection without changing other members. */
+export function removeSimIdentifiers(
+  input: string,
+  sims: readonly SimIdentifier[],
+  selectedIds: readonly string[],
+) {
+  const { simIds, notFound } = resolveSimIdentifiers(input, sims);
+  const selected = new Set(selectedIds);
+  const removed = new Set(simIds.filter((id) => selected.has(id)));
+  return {
+    remainingIds: selectedIds.filter((id) => !removed.has(id)),
+    removedCount: removed.size,
+    notSelectedCount: simIds.length - removed.size,
+    notFound,
+  };
+}
