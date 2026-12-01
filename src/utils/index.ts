@@ -2,7 +2,7 @@
  * Format data usage in MB, matching Vinaphone units.
  */
 export function formatMB(mb: number): string {
-  return `${mb.toLocaleString("vi-VN")} MB`;
+  return `${mb.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} MB`;
 }
 
 /**
@@ -62,16 +62,18 @@ export function generateId(): string {
 }
 
 /**
- * Format bytes to MB
+ * Format bytes to binary MB with two decimal places, matching Vinaphone.
  */
 export function bytesToMB(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
+  return Math.round((bytes / (1024 * 1024)) * 100) / 100;
 }
 
 /**
  * Get current month in YYYY-MM format
  */
-export function getCurrentMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+export function getCurrentMonth(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit",
+  }).formatToParts(now);
+  return `${parts.find(part => part.type === "year")!.value}-${parts.find(part => part.type === "month")!.value}`;
 }

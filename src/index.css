@@ -69,3 +69,38 @@ body {
 .ant-table-content {
   overflow-x: auto !important;
 }
+
+.sync-history-filters {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.sync-history-filters > label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.sync-history-filters .ant-picker { width: 100%; }
+.sync-control { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .sync-history-filters > label { flex-basis: 100%; }
+  .sync-history-filters .ant-select { min-height: 44px; }
+  .sync-history-filters .ant-picker { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-control .anticon-spin { animation: none; }
+}
+.sync-bell-control { display: inline-flex; flex-shrink: 0; }
+.sync-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
