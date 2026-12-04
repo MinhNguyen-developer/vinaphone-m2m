@@ -7,7 +7,7 @@ import {
   StopOutlined,
   SyncOutlined,
 } from "@ant-design/icons";
-import type { SimStatus, VinaphoneSimStatus } from "../types";
+import { SimStatus, type VinaphoneSimStatus } from "../types/index";
 
 type StatusOption = {
   value: SimStatus;
@@ -16,6 +16,20 @@ type StatusOption = {
   icon: React.ReactNode;
 };
 
+export const SIM_PENDING_CONFIRMATION = {
+  value: SimStatus.ACTIVE,
+  label: "Chờ xác nhận",
+  color: "#faad14",
+  icon: <ClockCircleOutlined />,
+} satisfies StatusOption;
+
+export const SIM_OPERATIONAL = {
+  value: SimStatus.CONFIRMED,
+  label: "Đang hoạt động",
+  color: "#52c41a",
+  icon: <CheckCircleOutlined />,
+} satisfies StatusOption;
+
 export const VIN_STATUS_OPTIONS: StatusOption[] = [
   {
     value: 1,
@@ -23,18 +37,8 @@ export const VIN_STATUS_OPTIONS: StatusOption[] = [
     color: "#1890ff",
     icon: <ExclamationCircleOutlined />,
   },
-  {
-    value: 2,
-    label: "Đang hoạt động",
-    color: "#52c41a",
-    icon: <SyncOutlined />,
-  },
-  {
-    value: 3,
-    label: "Đã xác nhận",
-    color: "#faad14",
-    icon: <CheckCircleOutlined />,
-  },
+  SIM_PENDING_CONFIRMATION,
+  SIM_OPERATIONAL,
   {
     value: 8,
     label: "Chờ khoá",
