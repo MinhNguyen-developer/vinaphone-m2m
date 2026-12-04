@@ -40,21 +40,6 @@ export function getProgressRemainingColor({
 }
 
 /**
- * Get sim status color
- */
-export function getSimStatusColor(status: number): string {
-  switch (status) {
-    case 1: // Mới
-      return "#1890ff";
-    case 2: // Đang hoạt động
-      return "#52c41a";
-    case 3: // Đã xác nhận
-      return "#faad14";
-    default:
-      return "#d9d9d9";
-  }
-}
-/**
  * Generate a unique ID
  */
 export function generateId(): string {

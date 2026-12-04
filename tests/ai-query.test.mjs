@@ -166,7 +166,8 @@ test('real query card opens lazily, pages independently, resets size and hides o
   assert.equal(textOf(table.props.columns[1].render(32.45454545454545)), '32,45');
   assert.equal(table.props.pagination.locale.items_per_page, 'dòng/trang');
   assert.equal(textOf(table.props.columns[2].render('2026-11-30T18:00:00Z')), '01:00:00 1/12/2026');
-  assert.equal(textOf(table.props.columns[3].render(3)), 'Đã xác nhận');
+  assert.equal(textOf(table.props.columns[3].render(2)), 'Chờ xác nhận');
+  assert.equal(textOf(table.props.columns[3].render(3)), 'Đang hoạt động');
   assert.equal(textOf(table.props.columns[4].render(3)), 'Khoá 1 chiều');
   const { renderToStaticMarkup } = require('react-dom/server');
   assert.match(renderToStaticMarkup(table.props.columns[0].render('<img src=x>')), /&lt;img src=x&gt;/);

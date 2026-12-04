@@ -84,7 +84,7 @@ test("manual SIM formatter preserves existing values and excludes action column"
       phone: "0123",
       imsi: "001",
       internalImsi: "002",
-      status: "Đã xác nhận",
+      status: "Đang hoạt động",
       simGroups: "Đội A",
     },
   ]);
