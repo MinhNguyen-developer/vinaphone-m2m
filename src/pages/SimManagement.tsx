@@ -1,319 +1,1456 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Table, Select, Tag, Space, Typography, Card, Badge, Input, Row, Col, Progress,
-  Button, Tooltip, message,
-} from 'antd';
-import { SearchOutlined, FilterOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
-import type { ColumnsType, TableRowSelection } from 'antd/es/table/interface';
-import * as XLSX from 'xlsx';
-import { SimStatus } from '../types';
-import type { SimCard } from '../types';
-import { useSims } from '../hooks/useSims';
-import { useGroups } from '../hooks/useGroups';
-import { useAlerts, useTriggeredAlerts } from '../hooks/useAlerts';
-import { formatMB, getUsageColor } from '../utils';
-import SimStatusBadge from '../components/SIM/SimStatusBadge';
-import SimMasterMembersModal from '../components/SIM/SimMasterMembersModal';
+  Table,
+  Select,
+  Tag,
+  Space,
+  Typography,
+  Card,
+  Button,
+  Tooltip,
+  message,
+  DatePicker,
+  Badge,
+  Modal,
+  Checkbox,
+  Divider,
+  Flex,
+} from "antd";
+import {
+  SearchOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  TeamOutlined,
+  StopOutlined,
+  ReloadOutlined,
+  LockOutlined,
+  ClockCircleOutlined,
+  EditOutlined,
+} from "@ant-design/icons";
+import type {
+  ColumnsType,
+  TablePaginationConfig,
+  TableRowSelection,
+  SorterResult,
+} from "antd/es/table/interface";
+
+import dayjs from "dayjs";
+import { SIM_EXPORT_COLUMNS, downloadSimExport, projectSimExportRows } from "../utils/simExport";
+import type { SimCard, SimGroup } from "../types";
+import {
+  useSims,
+  useUpdateSimStatus,
+  useUpdateSimNote,
+  usePatchSim,
+} from "../hooks/useSims";
+import { simsApi } from "../api/sims.api";
+import { simCodesApi } from "../api/simCodes.api";
+import { useAlerts, useTriggeredAlerts } from "../hooks/useAlerts";
+import { formatMB, getUsageColor } from "../utils";
+import SimMasterMembersModal from "../components/SIM/SimMasterMembersModal";
+import { TableActions } from "../components/TableActions";
+import SimGroupMembersModal from "../components/SIM/SimGroupMembersModal";
+import { useRatingPlans } from "../hooks/useRatingPlans";
+import { useColumns } from "../hooks/useColumns";
+import { type FilterField, useFilters } from "../hooks/useFilters";
+import { useGroupSims } from "../hooks/useGroupSims";
+import { DebouncedInput } from "../components/DebouncedInput";
+import { CustomTableFilter } from "../components/CustomTableFilter";
+import {
+  VIN_STATUS_OPTIONS,
+  VINAPHONE_SIM_STATUS_OPTIONS,
+} from "../utils/constants";
+import { ServerSelect } from "../components/ServerSelect";
+import { queryKeys } from "../hooks/queryKeys";
+import { groupsApi } from "../api/groups.api";
+import { ratingPlansApi } from "../api/rating-plans.api";
+import usePagination from "../hooks/usePagination";
+import BulkChangeStatusButton from "../components/BulkChangeStatusButton";
+import {
+  BulkSimActionsModal,
+  type BulkSimActionType,
+} from "../components/BulkSimActionsModal";
 
 const { Title, Text } = Typography;
-const { Option } = Select;
+const { RangePicker } = DatePicker;
 
-// ---- Export XLSX ----
-const exportXLSX = (data: SimCard[], filename: string) => {
-  const rows = data.map((s) => ({
-    'Số điện thoại': s.phoneNumber,
-    'IMSI': s.imsi ?? '',
-    'Mã hợp đồng': s.contractCode ?? '',
-    'Mã sản phẩm': s.productCode,
-    'Trạng thái (quản lý)': s.status,
-    'Trạng thái (hệ thống)': s.systemStatus ?? '',
-    'Dung lượng đã dùng (MB)': s.usedMB,
-    'Thời gian kích hoạt': s.firstUsedAt ?? '',
-    'Ngày tạo': s.createdAt,
-    'Ghi chú': s.note ?? '',
-  }));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  // Auto column widths
-  ws['!cols'] = [18, 18, 18, 14, 20, 18, 24, 22, 12, 20].map((w) => ({ wch: w }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Danh sách SIM');
-  XLSX.writeFile(wb, filename);
-  message.success(`Đã xuất ${data.length} SIM → ${filename}`);
+// ─── Column keys ────────────────────────────────────────────────────────────
+
+const ALL_COLUMN_KEYS = [
+  "phone",
+  "imsi",
+  "internalImsi",
+  "groupName",
+  "contract",
+  "ratingPlan",
+  "sogMembership",
+  "sogMembers",
+  "usedMB",
+  "activated",
+  "vinaphoneStatus",
+  "note",
+  "simCode",
+  "status",
+  "simGroups",
+  "action",
+  "vinaphoneActivatedAt",
+] as const;
+type ColumnKey = (typeof ALL_COLUMN_KEYS)[number];
+
+const COLUMN_LABELS: Record<ColumnKey, string> = {
+  phone: "Số điện thoại",
+  imsi: "IMSI",
+  internalImsi: "IMSI nội bộ",
+  groupName: "Nhóm thuê bao",
+  contract: "Mã hợp đồng",
+  ratingPlan: "Gói cước",
+  sogMembership: "Loại gói cước",
+  sogMembers: "Thuê bao thành viên",
+  usedMB: "Dung lượng",
+  activated: "Ngày kích hoạt nội bộ",
+  vinaphoneActivatedAt: "Ngày kích hoạt VNPT",
+  vinaphoneStatus: "Trạng thái VNPT",
+  note: "Ghi chú",
+  simCode: "Mã SIM",
+  status: "Trạng thái nội bộ",
+  simGroups: "Nhóm thiết bị",
+  action: "Hành động",
 };
 
+const DEFAULT_VISIBLE: ColumnKey[] = [
+  "phone",
+  "imsi",
+  "internalImsi",
+  "vinaphoneActivatedAt",
+  "vinaphoneStatus",
+  "simGroups",
+  "simCode",
+  "note",
+  "status",
+  "usedMB",
+  "action",
+];
+
+const STORAGE_KEY = "sim-column-visibility-v3";
+const MIGRATED_VISIBLE_COLUMNS: readonly ColumnKey[] = ["internalImsi"];
+
+// ─── Filter keys ──────────────────────────────────────────────────────────
+
+const ALL_FILTER_KEYS = [
+  "search",
+  "internalImsi",
+  "contractCode",
+  "ratingPlanId",
+  "status",
+  "vinaphoneStatus",
+  "simType",
+  "dateRange",
+  "groupName",
+  "sort",
+  "sogIsOwner",
+  "groupId",
+  "simCode",
+] as const;
+type FilterKey = (typeof ALL_FILTER_KEYS)[number];
+
+const DEFAULT_VISIBLE_FILTER_KEYS: FilterKey[] = [
+  "search",
+  "internalImsi",
+  "simCode",
+  "vinaphoneStatus",
+  "groupId",
+  "dateRange",
+];
+
+// ─── Export ───────────────────────────────────────────────────────────────
+
+const vinaphoneStatusMap = Object.fromEntries(
+  VINAPHONE_SIM_STATUS_OPTIONS.map((o) => [o.value, o]),
+);
+const ALL_EXPORT_COLUMNS = SIM_EXPORT_COLUMNS;
+
+const DEFAULT_EXPORT_KEYS: ColumnKey[] = [
+  "phone",
+  "imsi",
+  "internalImsi",
+  "contract",
+  "ratingPlan",
+  "vinaphoneActivatedAt",
+  "vinaphoneStatus",
+  "status",
+  "usedMB",
+];
+
+interface ExportModalProps {
+  open: boolean;
+  data: SimCard[];
+  onClose: () => void;
+}
+
+const ExportModal: React.FC<ExportModalProps> = ({ open, data, onClose }) => {
+  const [selected, setSelected] = useState<ColumnKey[]>(DEFAULT_EXPORT_KEYS);
+
+  const allKeys = ALL_EXPORT_COLUMNS.map((c) => c.key as ColumnKey);
+  const allChecked = selected.length === allKeys.length;
+  const indeterminate = selected.length > 0 && !allChecked;
+
+  const handleExport = () => {
+    if (selected.length === 0) {
+      message.warning("Vui lòng chọn ít nhất 1 cột!");
+      return;
+    }
+    const cols = ALL_EXPORT_COLUMNS.filter((c) =>
+      selected.includes(c.key as ColumnKey),
+    );
+    try {
+      const rows = projectSimExportRows(data, cols.map((column) => column.key));
+      const filename = downloadSimExport(cols, rows, data.length);
+      message.success(`Đã xuất ${data.length} SIM → ${filename}`);
+      onClose();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Không thể tạo file Excel.");
+    }
+  };
+
+  return (
+    <Modal
+      title={`Xuất Excel — ${data.length} SIM`}
+      open={open}
+      onOk={handleExport}
+      onCancel={onClose}
+      okText="Xuất"
+      cancelText="Huỷ"
+      width={480}
+    >
+      <Divider plain style={{ marginTop: 0 }}>
+        Chọn cột xuất
+      </Divider>
+      <Checkbox
+        indeterminate={indeterminate}
+        checked={allChecked}
+        onChange={(e) => setSelected(e.target.checked ? allKeys : [])}
+        style={{ marginBottom: 8, fontWeight: 600 }}
+      >
+        Chọn tất cả
+      </Checkbox>
+      <Checkbox.Group
+        value={selected}
+        onChange={(vals) => setSelected(vals as ColumnKey[])}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: "6px 0",
+        }}
+        options={ALL_EXPORT_COLUMNS.map((c) => ({
+          label: c.label,
+          value: c.key,
+        }))}
+      />
+    </Modal>
+  );
+};
+
+// ─── Component ────────────────────────────────────────────────────────────
+
 const SimManagement: React.FC = () => {
-  const { data: simsData, isLoading } = useSims({ pageSize: 200 });
-  const { data: groups = [] } = useGroups();
-  const { data: alerts = [] } = useAlerts();
+  const [pagination, setPagination] = usePagination({
+    pageSize: 10,
+    current: 1,
+  });
+
+  const handleTableChange = (
+    newPagination: TablePaginationConfig,
+    _filters: Record<string, unknown>,
+    sorter: SorterResult<SimCard> | SorterResult<SimCard>[],
+  ) => {
+    setPagination(newPagination);
+    // Build sort string: "field:asc" | "field:desc" | undefined
+    const s = Array.isArray(sorter) ? sorter[0] : sorter;
+    const sortValue =
+      s.columnKey && s.order
+        ? `${String(s.columnKey)}:${s.order === "ascend" ? "asc" : "desc"}`
+        : undefined;
+    setFilterValue("sort", sortValue ?? "");
+  };
+
+  // ── Rating plans (needed for filter dropdown options) ─────────────────
+  const { data: ratingPlansData } = useRatingPlans({ page: 1, pageSize: 1000 });
+
+  // --- Group sims (needed for filter dropdown options) ---──────────────
+  const { data: groupSimsData } = useGroupSims({ page: 1, pageSize: 10 });
+
+  // ── Filter fields (render closures capture reactive data like ratingPlansData)
+  const filterFields = useMemo<FilterField<FilterKey, any>[]>(
+    () => [
+      {
+        filterKey: "search",
+        label: "Số điện thoại",
+        colSpan: { xs: 24, sm: 12, md: 6, lg: 4 },
+        render: (value, onChange) => (
+          <DebouncedInput
+            placeholder="Tìm kiếm SĐT, IMSI, IMSI nội bộ"
+            prefix={<SearchOutlined />}
+            value={(value as string) ?? ""}
+            onChange={onChange}
+          />
+        ),
+      },
+      {
+        filterKey: "internalImsi",
+        label: "IMSI nội bộ",
+        colSpan: { xs: 24, sm: 12, md: 6, lg: 4 },
+        render: (value, onChange) => (
+          <DebouncedInput
+            placeholder="Tìm IMSI nội bộ"
+            prefix={<SearchOutlined />}
+            value={(value as string) ?? ""}
+            onChange={onChange}
+          />
+        ),
+      },
+      {
+        filterKey: "simCode",
+        label: "Mã SIM",
+        colSpan: { xs: 24, sm: 12, md: 5, lg: 3 },
+        render: (value, onChange) => (
+          <ServerSelect
+            queryKey={queryKeys.simCodes.list()}
+            fetchFn={({ page, pageSize, search }) =>
+              simCodesApi.getList({ page, pageSize, search })
+            }
+            placeholder="Mã SIM"
+            getOptionLabel={(item) => item.code}
+            getOptionValue={(item) => item.id}
+            mode="multiple"
+            maxTagCount="responsive"
+            value={value}
+            onChange={onChange}
+            popupMatchSelectWidth={200}
+            allowClear
+            style={{
+              width: "100%",
+              minWidth: 180,
+            }}
+          />
+        ),
+        toUrlParams: (value) => ({
+          simCode: (value as string[] | undefined)?.join(",") || undefined,
+        }),
+        fromUrlParams: (params) =>
+          params.get("simCode")?.split(",").filter(Boolean),
+      },
+      {
+        filterKey: "groupName",
+        label: "Nhóm thuê bao",
+        colSpan: { xs: 24, sm: 12, md: 5, lg: 3 },
+        render: (value, onChange) => (
+          <Select
+            style={{ width: "100%" }}
+            placeholder="Nhóm thuê bao"
+            value={value as string}
+            onChange={(e) => onChange(e)}
+            allowClear
+            options={
+              groupSimsData?.data.map((group) => ({
+                label: group.name,
+                value: group.name,
+              })) ?? []
+            }
+          />
+        ),
+      },
+      {
+        filterKey: "contractCode",
+        label: "Mã hợp đồng",
+
+        colSpan: { xs: 24, sm: 12, md: 5, lg: 3 },
+        render: (value, onChange) => (
+          <DebouncedInput
+            placeholder="Mã hợp đồng"
+            value={(value as string) ?? ""}
+            onChange={onChange}
+          />
+        ),
+      },
+      {
+        filterKey: "ratingPlanId",
+        label: "Gói cước",
+        colSpan: { xs: 24, sm: 12, md: 4, lg: 3 },
+        render: (value, onChange) => (
+          <ServerSelect
+            queryKey={queryKeys.ratingPlans.list()}
+            placeholder="Gói cước"
+            value={(value as string) || undefined}
+            popupMatchSelectWidth={200}
+            fetchFn={({ page, pageSize, search }) =>
+              ratingPlansApi.getList({ page, pageSize, search })
+            }
+            onChange={(v) => onChange(v)}
+            allowClear
+            style={{ width: "100%" }}
+            getOptionValue={(rp) => String(rp.ratingPlanId)}
+            getOptionLabel={(rp) => `${rp.name} - (${rp.code})`}
+          />
+        ),
+        toUrlParams: (v) => ({
+          ratingPlanId: v != null ? String(v) : undefined,
+        }),
+        fromUrlParams: (p) => p.get("ratingPlanId") ?? undefined,
+      },
+      {
+        filterKey: "status",
+        label: "Trạng thái nội bộ",
+        colSpan: { xs: 24, sm: 12, md: 4, lg: 3 },
+        render: (value, onChange) => (
+          <Select
+            style={{ width: "100%" }}
+            value={Number.isNaN(+value) ? value : Number(value)}
+            onChange={(v) => onChange(v)}
+            placeholder="Trạng thái nội bộ"
+            allowClear
+            options={VIN_STATUS_OPTIONS.map((o) => ({
+              label: <Badge color={o.color} text={o.label} />,
+              value: o.value,
+            }))}
+            popupMatchSelectWidth={false}
+          />
+        ),
+        toUrlParams: (v) => ({ status: v != null ? String(v) : undefined }),
+        fromUrlParams: (p) => p.get("status") ?? undefined,
+      },
+      {
+        filterKey: "vinaphoneStatus",
+        label: "Trạng thái",
+        colSpan: { xs: 24, sm: 12, md: 4, lg: 3 },
+        render: (value, onChange) => (
+          <Select
+            style={{ width: "100%" }}
+            value={Number.isNaN(+value) ? value : Number(value)}
+            onChange={(v) => onChange(v)}
+            placeholder="Trạng thái VNPT"
+            allowClear
+            options={VINAPHONE_SIM_STATUS_OPTIONS.map((o) => ({
+              label: <Badge color={o.color} text={o.label} />,
+              value: o.value,
+            }))}
+            popupMatchSelectWidth={false}
+          />
+        ),
+        toUrlParams: (v) => ({
+          vinaphoneStatus: v != null ? String(v) : undefined,
+        }),
+        fromUrlParams: (p) => p.get("vinaphoneStatus") ?? undefined,
+      },
+      {
+        filterKey: "sogIsOwner",
+        label: "Thuê bao thành viên",
+        colSpan: { xs: 24, sm: 12, md: 4, lg: 3 },
+        render: (value, onChange) => (
+          <Select
+            style={{ width: "100%" }}
+            value={Number.isNaN(+value) ? value : Number(value)}
+            onChange={(v) => onChange(v)}
+            placeholder="Thuê bao thành viên"
+            allowClear
+            options={[
+              {
+                label: "Chủ nhóm",
+                value: 1,
+              },
+              {
+                label: "Thành viên",
+                value: 0,
+              },
+            ]}
+          />
+        ),
+        toUrlParams: (v) => ({ sogIsOwner: v != null ? String(v) : undefined }),
+        fromUrlParams: (p) => p.get("sogIsOwner") ?? undefined,
+      },
+      {
+        filterKey: "groupId",
+        label: "Nhóm thiết bị",
+        colSpan: { xs: 24, sm: 12, md: 4, lg: 3 },
+        render: (value, onChange) => (
+          <ServerSelect
+            queryKey={queryKeys.groups.all}
+            fetchFn={({ page, pageSize, search }) =>
+              groupsApi.getList({ page, pageSize, search })
+            }
+            placeholder="Nhóm thiết bị"
+            getOptionValue={(g) => g.id}
+            getOptionLabel={(g) => g.name}
+            mode="multiple"
+            style={{
+              minWidth: 160,
+            }}
+            value={value}
+            onChange={(v) => onChange(v)}
+          />
+        ),
+        toUrlParams: (v) => {
+          const arr = v as string[] | undefined;
+          if (!arr?.length) return { groupId: undefined };
+          return { groupId: arr.join(",") };
+        },
+        fromUrlParams: (p) => {
+          const raw = p.get("groupId");
+          if (!raw) return undefined;
+          return raw.split(",");
+        },
+      },
+      {
+        filterKey: "dateRange",
+        label: "Ngày kích hoạt",
+        defaultValue: [null, null] as [dayjs.Dayjs | null, dayjs.Dayjs | null],
+        colSpan: { xs: 24, sm: 24, md: 10, lg: 8 },
+        render: (value, onChange) => (
+          <RangePicker
+            style={{ width: "100%" }}
+            value={value as [dayjs.Dayjs | null, dayjs.Dayjs | null]}
+            onChange={(v) => onChange(v ? [v[0], v[1]] : [null, null])}
+            placeholder={["Ngày kích hoạt VNPT từ", "Đến ngày"]}
+            format="DD/MM/YYYY"
+          />
+        ),
+        toUrlParams: (v) => {
+          const dr = v as [dayjs.Dayjs | null, dayjs.Dayjs | null];
+          return {
+            activeDateFrom: dr[0]?.format("YYYY-MM-DD"),
+            activeDateTo: dr[1]?.format("YYYY-MM-DD"),
+          };
+        },
+        fromUrlParams: (p) =>
+          [
+            p.get("activeDateFrom") ? dayjs(p.get("activeDateFrom")!) : null,
+            p.get("activeDateTo") ? dayjs(p.get("activeDateTo")!) : null,
+          ] as [dayjs.Dayjs | null, dayjs.Dayjs | null],
+      },
+      // Hidden field — not shown in toolbox, only used for URL sync
+      {
+        filterKey: "sort",
+        label: "Sắp xếp",
+        hidden: true,
+        render: () => null,
+      },
+    ],
+    [ratingPlansData, groupSimsData],
+  );
+
+  // ── Filters hook (manages state + URL sync + field visibility) ─────────
+  const { filterValues, filterBar, filterToolbox, setFilterValue } =
+    useFilters<FilterKey>({
+      fields: filterFields,
+      storageKey: "sim-filters-v2",
+      defaultVisibleKeys: DEFAULT_VISIBLE_FILTER_KEYS,
+    });
+
+  // ── Reset to page 1 when non-sort filters change ──────────────────────
+  const nonSortFilterKey = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(filterValues).filter(([k]) => k !== "sort"),
+    ),
+  );
+  useEffect(() => {
+    setPagination((prev) => ({ ...prev, current: 1 }));
+  }, [nonSortFilterKey]);
+
+  // ── Data fetching ─────────────────────────────────────────────────────
+  const queryParams = useMemo(() => {
+    const toNum = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : undefined;
+    };
+    const dr = filterValues.dateRange as [
+      dayjs.Dayjs | null,
+      dayjs.Dayjs | null,
+    ];
+    return {
+      search: (filterValues.search as string) || undefined,
+      internalImsi: (filterValues.internalImsi as string) || undefined,
+      contractCode: (filterValues.contractCode as string) || undefined,
+      status: toNum(filterValues.status),
+      vinaphoneStatus: toNum(filterValues.vinaphoneStatus),
+      ratingPlanId: toNum(filterValues.ratingPlanId),
+      simType: toNum(filterValues.simType),
+      activeDateFrom: dr[0]?.format("YYYY-MM-DD"),
+      activeDateTo: dr[1]?.format("YYYY-MM-DD"),
+      pageSize: pagination.pageSize,
+      page: pagination.current,
+      groupName: (filterValues.groupName as string) || undefined,
+      groupId: filterValues.groupId as string | string[] | undefined,
+      sogIsOwner: toNum(filterValues.sogIsOwner),
+      simCode: (filterValues.simCode as string[] | undefined)?.length
+        ? (filterValues.simCode as string[])
+        : undefined,
+      sort: (filterValues.sort as string) || undefined,
+    };
+  }, [filterValues, pagination]);
+
+  const {
+    data: simsData,
+    isLoading,
+    isFetching,
+    isRefetching,
+  } = useSims(queryParams);
+  const { data: alertsData } = useAlerts();
   const { data: triggeredData } = useTriggeredAlerts();
 
   const sims = simsData?.data ?? [];
 
-  const [filterProductCode, setFilterProductCode] = useState<string>('all');
-  const [filterGroup, setFilterGroup] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<string>('all');
-  const [sortUsage, setSortUsage] = useState<'asc' | 'desc' | 'none'>('none');
-  const [searchText, setSearchText] = useState('');
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [modalSim, setModalSim] = useState<SimCard | null>(null);
+  const [selectedSimsById, setSelectedSimsById] = useState<
+    Record<string, SimCard>
+  >({});
+  const [modalSimId, setModalSimId] = useState<string | null>(null);
+  const [groupModalId, setGroupModalId] = useState<string | null>(null);
+  const [groupModalName, setGroupModalName] = useState<string | null>(null);
 
-  const productCodes = useMemo(() => [...new Set(sims.map((s) => s.productCode))], [sims]);
-
-  const countByCode = useMemo(() => {
-    const map: Record<string, number> = {};
-    sims.forEach((s) => { map[s.productCode] = (map[s.productCode] || 0) + 1; });
-    return map;
-  }, [sims]);
-
-  // SIM IDs currently over thresholds, sourced from the API
   const alertSimIds = useMemo(() => {
     const ids = new Set<string>();
     triggeredData?.data.forEach((t) => ids.add(t.sim.id));
     return ids;
   }, [triggeredData]);
 
-  const filteredSims = useMemo(() => {
-    let result = sims.filter((s) => {
-      if (filterProductCode !== 'all' && s.productCode !== filterProductCode) return false;
-      if (filterGroup !== 'all' && !s.groupIds.includes(filterGroup)) return false;
-      if (filterStatus !== 'all' && s.status !== filterStatus) return false;
-      if (searchText && !s.phoneNumber.includes(searchText) && !s.productCode.includes(searchText) && !(s.imsi ?? '').includes(searchText))
-        return false;
-      return true;
-    });
-    if (sortUsage === 'asc') result = [...result].sort((a, b) => a.usedMB - b.usedMB);
-    else if (sortUsage === 'desc') result = [...result].sort((a, b) => b.usedMB - a.usedMB);
-    return result;
-  }, [sims, filterProductCode, filterGroup, filterStatus, sortUsage, searchText]);
+  const { mutate: updateSimStatus } = useUpdateSimStatus();
+  const { mutate: updateNote } = useUpdateSimNote();
+  const { mutate: patchSim } = usePatchSim();
+  const [editingSimCodeId, setEditingSimCodeId] = useState<string | null>(null);
 
-  const rowSelection: TableRowSelection<SimCard> = {
-    selectedRowKeys,
-    onChange: (keys) => setSelectedRowKeys(keys),
-  };
+  const [bulkActionModal, setBulkActionModal] =
+    useState<BulkSimActionType | null>(null);
+  // const [bulkChangeStatusOpen, setBulkChangeStatusOpen] = useState(false);
 
-  const handleExport = (exportAll: boolean) => {
-    if (!exportAll && selectedRowKeys.length === 0) {
-      message.warning('Vui lòng tích chọn ít nhất 1 SIM!');
-      return;
-    }
-    const data = exportAll
-      ? filteredSims
-      : filteredSims.filter((s) => selectedRowKeys.includes(s.id));
-    exportXLSX(data, `sim-m2m-${new Date().toISOString().slice(0, 10)}.xlsx`);
-  };
-
-  const columns: ColumnsType<SimCard> = [
+  // ── Column definitions ────────────────────────────────────────────────
+  const allColumns: (ColumnsType<SimCard>[number] & { colKey: ColumnKey })[] = [
     {
-      title: 'Số điện thoại',
-      dataIndex: 'phoneNumber',
-      key: 'phone',
-      fixed: 'left',
+      colKey: "phone",
+      title: "Số điện thoại",
+      dataIndex: "phoneNumber",
+      key: "phoneNumber",
+      fixed: "left",
+      width: 145,
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("phoneNumber:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
       render: (v, record) => (
-        <Space>
-          {alertSimIds.has(record.id) && <Badge status="error" title="Vượt ngưỡng cảnh báo" />}
+        <Space size={4}>
+          {alertSimIds.has(record.id) && <Badge status="error" />}
           <Text
             strong
-            style={{ color: '#1890ff', cursor: 'pointer' }}
-            onClick={() => setModalSim(record)}
+            copyable
+            style={{ color: "#1677ff", cursor: "pointer" }}
+            onClick={() => setModalSimId(record.id)}
           >
             {v}
           </Text>
         </Space>
       ),
-    },
-    {
-      title: 'IMSI',
-      dataIndex: 'imsi',
-      key: 'imsi',
-      render: (v) => v ? <Text code style={{ fontSize: 12 }}>{v}</Text> : <Text type="secondary">—</Text>,
-    },
-    {
-      title: 'Mã hợp đồng',
-      dataIndex: 'contractCode',
-      key: 'contract',
-      render: (v) => v ? <Tag color="geekblue">{v}</Tag> : <Text type="secondary">—</Text>,
-    },
-    {
-      title: 'Mã sản phẩm',
-      dataIndex: 'productCode',
-      key: 'code',
-      render: (v) => <Tag color="blue">{v}</Tag>,
-    },
-    {
-      title: 'Nhóm',
-      dataIndex: 'groupIds',
-      key: 'groups',
-      render: (gids: string[]) => (
-        <>
-          {gids.map((gid) => {
-            const g = groups.find((x) => x.id === gid);
-            return g ? <Tag key={gid} color="purple">{g.name}</Tag> : null;
-          })}
-          {gids.length === 0 && <Text type="secondary">—</Text>}
-        </>
+      filterDropdown: ({ confirm, close }) => (
+        <CustomTableFilter
+          filterKey="search"
+          setFilterValue={setFilterValue}
+          close={close}
+          confirm={confirm}
+        />
+      ),
+      filterIcon: () => (
+        <SearchOutlined
+          style={{ color: !!filterValues.search ? "#1677ff" : undefined }}
+        />
       ),
     },
     {
-      title: 'Trạng thái (quản lý)',
-      dataIndex: 'status',
-      key: 'status',
-      render: (v) => <SimStatusBadge status={v} />,
+      colKey: "imsi",
+      title: "IMSI",
+      dataIndex: "imsi",
+      key: "imsi",
+      width: 180,
+      render: (v: string | null) => {
+        return v ? (
+          <Text copyable={{ text: v }} style={{ fontSize: 11 }}>
+            {v}
+          </Text>
+        ) : (
+          <Text type="secondary">—</Text>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("imsi:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
     },
     {
-      title: 'Trạng thái (hệ thống)',
-      dataIndex: 'systemStatus',
-      key: 'sysStatus',
-      render: (v) => v ? <Tag color="cyan">{v}</Tag> : <Text type="secondary">—</Text>,
+      colKey: "internalImsi",
+      title: "IMSI nội bộ",
+      dataIndex: "internalImsi",
+      key: "internalImsi",
+      width: 150,
+      render: (v: string | null) =>
+        v ? (
+          <Text copyable={{ text: v }} style={{ fontSize: 11 }}>
+            {v}
+          </Text>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("internalImsi:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+      filterDropdown: ({ confirm, close }) => (
+        <CustomTableFilter
+          filterKey="internalImsi"
+          setFilterValue={setFilterValue}
+          confirm={confirm}
+          close={close}
+          placeholder="Tìm theo IMSI nội bộ"
+        />
+      ),
+      filterIcon: () => (
+        <SearchOutlined
+          style={{
+            color: !!filterValues.internalImsi ? "#1677ff" : undefined,
+          }}
+        />
+      ),
     },
     {
-      title: 'Dung lượng đã dùng',
-      dataIndex: 'usedMB',
-      key: 'used',
-      sorter: (a, b) => a.usedMB - b.usedMB,
+      colKey: "simCode",
+      title: "Mã SIM",
+      key: "simCodeLabel",
+      width: 160,
+      render: (_v, record) => {
+        if (editingSimCodeId === record.id) {
+          return (
+            <ServerSelect
+              autoFocus
+              style={{ width: "100%" }}
+              value={record.simCode?.code ?? undefined}
+              queryKey={["sim-codes", "select"]}
+              fetchFn={async (params) => {
+                const res = await simCodesApi.getList({
+                  page: params.page,
+                  pageSize: params.pageSize,
+                  search: params.search,
+                });
+                return { data: res.data, total: res.total };
+              }}
+              getOptionValue={(item) => item.code}
+              getOptionLabel={(item) => item.code}
+              placeholder="Chọn mã SIM"
+              allowClear
+              onBlur={() => setEditingSimCodeId(null)}
+              onChange={(val) => {
+                patchSim(
+                  { id: record.id, data: { simCodeLabel: val ?? null } },
+                  {
+                    onSuccess: () => setEditingSimCodeId(null),
+                    onError: () => message.error("Cập nhật mã SIM thất bại!"),
+                  },
+                );
+              }}
+            />
+          );
+        }
+        return (
+          <span
+            style={{
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+            onClick={() => setEditingSimCodeId(record.id)}
+          >
+            {record.simCode ? (
+              <Tag color="orange">{record.simCode.code}</Tag>
+            ) : (
+              <Text type="secondary">—</Text>
+            )}
+            <EditOutlined style={{ fontSize: 11, color: "#999" }} />
+          </span>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("simCodeLabel:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "groupName",
+      title: "Nhóm thuê bao",
+      dataIndex: "groupName",
+      key: "groupName",
+      width: 180,
+      render: (v) =>
+        v ? <Tag color="purple">{v}</Tag> : <Text type="secondary">—</Text>,
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("groupName:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "simGroups",
+      title: "Nhóm thiết bị",
+      dataIndex: "simGroups",
+      key: "simGroups",
+      width: 180,
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("simGroups:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+      render: (v: SimGroup[] | undefined) =>
+        v ? (
+          <Space>
+            {v.map((g) => (
+              <Tag color="purple" key={g.group?.id}>
+                {g.group?.name}
+              </Tag>
+            ))}
+          </Space>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+    },
+    {
+      colKey: "contract",
+      title: "Mã hợp đồng",
+      dataIndex: "contractCode",
+      key: "contractCode",
+      width: 160,
+      render: (v) =>
+        v ? <Tag color="geekblue">{v}</Tag> : <Text type="secondary">—</Text>,
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("contractCode:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "ratingPlan",
+      title: "Gói cước",
+      dataIndex: "ratingPlanName",
+      key: "ratingPlanName",
+      width: 190,
+      render: (v, r) =>
+        (v ?? r.productCode) ? (
+          <Tag color="blue">{v ?? r.productCode}</Tag>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("ratingPlanName:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "usedMB",
+      title: "Dung lượng",
+      dataIndex: "usedMB",
+      key: "usedMB",
+      width: 130,
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("usedMB:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
       render: (v, record) => {
-        const relevantAlerts = alerts.filter(
+        const relevantAlerts = (alertsData?.data || []).filter(
           (a) =>
-            a.active &&
+            a.status === 1 &&
             (a.simId === record.id ||
-              (a.groupId && record.groupIds.includes(a.groupId)) ||
-              (a.productCode && a.productCode === record.productCode))
+              (a.groupId && (record.groupIds ?? []).includes(a.groupId)) ||
+              (a.productCode && a.productCode === record.productCode)),
         );
         const maxThreshold = relevantAlerts.length
-          ? Math.max(...relevantAlerts.map((a) => a.thresholdMB))
+          ? Math.max(...relevantAlerts?.map((a) => a.thresholdMB))
           : 0;
-        const pct = maxThreshold > 0 ? Math.min(Math.round((v / maxThreshold) * 100), 100) : 0;
-        return (
-          <div style={{ minWidth: 120 }}>
-            <Text style={{ color: getUsageColor(pct) }}>{formatMB(v)}</Text>
-            {maxThreshold > 0 && (
-              <Progress percent={pct} size="small" strokeColor={getUsageColor(pct)} showInfo={false} style={{ margin: 0 }} />
-            )}
-          </div>
+        const pct =
+          maxThreshold > 0
+            ? Math.min(Math.round((v / maxThreshold) * 100), 100)
+            : 0;
+        return <Text style={{ color: getUsageColor(pct) }}>{formatMB(v)}</Text>;
+      },
+    },
+    {
+      colKey: "activated",
+      title: "Ngày kích hoạt nội bộ",
+      dataIndex: "firstUsedAt",
+      key: "firstUsedAt",
+      width: 145,
+      render: (v, r) => {
+        const d = v ?? r.firstUsedAt;
+        return d ? (
+          dayjs(d).format("DD/MM/YYYY")
+        ) : (
+          <Text type="secondary">Chưa có</Text>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("firstUsedAt:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "vinaphoneActivatedAt",
+      title: "Ngày kích hoạt VNPT",
+      dataIndex: "vinaphoneActivatedAt",
+      key: "vinaphoneActivatedAt",
+      width: 170,
+      render: (v, r) => {
+        const d = v ?? r.vinaphoneActivatedAt ?? r.activatedDate;
+        return d ? (
+          dayjs(d).format("DD/MM/YYYY")
+        ) : (
+          <Text type="secondary">Chưa có</Text>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith(
+        "vinaphoneActivatedAt:",
+      )
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "vinaphoneStatus",
+      title: "Trạng thái VNPT",
+      dataIndex: "vinaphoneStatus",
+      key: "vinaphoneStatus",
+      width: 165,
+      render: (v, record) => {
+        const statusValue = v ?? record.vinaphoneStatus;
+        const s = statusValue ? vinaphoneStatusMap[statusValue] : undefined;
+        if (s) {
+          return (
+            <Tag color={s.color} icon={s.icon}>
+              {s.label}
+            </Tag>
+          );
+        }
+        return record.systemStatus ? (
+          <Tag color="default">{record.systemStatus}</Tag>
+        ) : (
+          <Text type="secondary">—</Text>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith(
+        "vinaphoneStatus:",
+      )
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "status",
+      title: "Trạng thái nội bộ",
+      dataIndex: "status",
+      key: "status",
+      width: 145,
+      render: (v) => {
+        const s = VIN_STATUS_OPTIONS.find((o) => o.value === v);
+        return s ? (
+          <Tag color={s.color} icon={s.icon}>
+            {s.label}
+          </Tag>
+        ) : (
+          <Text>{v}</Text>
+        );
+      },
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("status:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
+    },
+    {
+      colKey: "sogMembership",
+      title: "Loại gói cước",
+      key: "sogIsOwner",
+      width: 140,
+      render: (_v, record) => {
+        if (record.sogIsOwner == null) return <Text type="secondary">—</Text>;
+        return record.sogIsOwner ? (
+          <Tag color="gold">Chủ nhóm</Tag>
+        ) : (
+          <Tag color="cyan">Thành viên</Tag>
         );
       },
     },
     {
-      title: 'Thời gian kích hoạt',
-      dataIndex: 'firstUsedAt',
-      key: 'firstUsed',
-      render: (v) => v ?? <Text type="secondary">Chưa có</Text>,
+      colKey: "sogMembers",
+      title: "Thuê bao thành viên",
+      key: "sogMembers",
+      width: 180,
+      render: (_v, record) => {
+        if (!record.sogGroupId || record.sogIsOwner !== true)
+          return <Text type="secondary">—</Text>;
+        return (
+          <Button
+            size="small"
+            icon={<TeamOutlined />}
+            onClick={() => {
+              setGroupModalId(record.sogGroupId!);
+              setGroupModalName(record.sogGroupName ?? null);
+            }}
+          >
+            Xem thành viên
+          </Button>
+        );
+      },
     },
     {
-      title: 'Ngày tạo',
-      dataIndex: 'createdAt',
-      key: 'created',
+      colKey: "note",
+      title: "Ghi chú",
+      dataIndex: "note",
+      key: "note",
+      width: 200,
+      render: (v, record) => (
+        <Text
+          editable={{
+            tooltip: "Nhấn để sửa",
+            text: v ?? "",
+            onChange: (next) => {
+              const trimmed = next.trim() || null;
+              if ((trimmed ?? "") !== (v ?? "")) {
+                updateNote(
+                  { id: record.id, note: trimmed },
+                  { onError: () => message.error("Lưu ghi chú thất bại!") },
+                );
+              }
+            },
+          }}
+        >
+          {v || ""}
+        </Text>
+      ),
+      sorter: true,
+      sortOrder: (filterValues.sort as string)?.startsWith("note:")
+        ? (filterValues.sort as string).endsWith(":asc")
+          ? "ascend"
+          : "descend"
+        : null,
     },
     {
-      title: 'Ghi chú',
-      dataIndex: 'note',
-      key: 'note',
-      render: (v) => v ?? <Text type="secondary">—</Text>,
+      colKey: "action",
+      title: "Hành động",
+      key: "action",
+      fixed: "right",
+      width: 100,
+      align: "center",
+      render: (_v, record) => (
+        <TableActions
+          items={[
+            {
+              key: "confirm",
+              label: "Xác nhận",
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "confirm" },
+                  { onError: () => message.error("Xác nhận thất bại!") },
+                ),
+            },
+            {
+              key: "lock",
+              label: "Khoá",
+              icon: <LockOutlined />,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "lock" },
+                  {
+                    onSuccess: (r) => {
+                      if (r.status === 4)
+                        message.success("Khoá SIM thành công");
+                      else message.warning("Không tìm thấy SIM");
+                    },
+                    onError: () => message.error("Khoá SIM thất bại!"),
+                  },
+                ),
+            },
+            {
+              key: "pending_cancel",
+              label: "Chờ huỷ",
+              icon: <ClockCircleOutlined />,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "pending_cancel" },
+                  {
+                    onSuccess: (r) => {
+                      if (r.status === 7)
+                        message.success("SIM chuyển sang Chờ huỷ thành công");
+                      else message.warning("Không tìm thấy SIM");
+                    },
+                    onError: () => message.error("Chuyển trạng thái thất bại!"),
+                  },
+                ),
+            },
+
+            {
+              key: "pending_lock",
+              label: "Chờ khoá",
+              icon: <ClockCircleOutlined />,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "pending_lock" },
+                  {
+                    onSuccess: (r) => {
+                      if (r.status === 8)
+                        message.success("SIM chuyển sang Chờ khoá thành công");
+                      else message.warning("Không tìm thấy SIM");
+                    },
+                    onError: () => message.error("Khoá SIM thất bại!"),
+                  },
+                ),
+            },
+            {
+              key: "pending_revoke",
+              label: "Chờ thu hồi",
+              icon: <ClockCircleOutlined />,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "pending_revoke" },
+                  {
+                    onSuccess: (r) => {
+                      if (r.status === 7)
+                        message.success(
+                          "SIM chuyển sang Chờ thu hồi thành công",
+                        );
+                      else message.warning("Không tìm thấy SIM");
+                    },
+                    onError: () => message.error("Chuyển trạng thái thất bại!"),
+                  },
+                ),
+            },
+
+            { key: "divider-1", type: "divider" },
+            {
+              key: "cancel",
+              label: "Huỷ SIM",
+              icon: <StopOutlined />,
+              danger: true,
+              disabled: record.status === 4,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "cancel" },
+                  {
+                    onError: () => message.error("Huỷ SIM thất bại!"),
+                  },
+                ),
+            },
+            {
+              key: "reset",
+              label: "Reset SIM",
+              icon: <ReloadOutlined />,
+              onClick: () =>
+                updateSimStatus(
+                  { id: record.id, action: "reset" },
+                  {
+                    onError: () => message.error("Reset SIM thất bại!"),
+                  },
+                ),
+            },
+          ]}
+        />
+      ),
     },
   ];
 
+  const { tableColumns: columns, popover: columnPickerButton } = useColumns({
+    allColumns,
+    localStorageKey: STORAGE_KEY,
+    allColumnsKeys: ALL_COLUMN_KEYS,
+    columnLabels: COLUMN_LABELS,
+    defaultVisibleKeys: DEFAULT_VISIBLE,
+    legacyStorageKey: "sim-column-visibility-v2",
+    addVisibleKeysOnMigration: MIGRATED_VISIBLE_COLUMNS,
+  });
+
+  // ── Export ────────────────────────────────────────────────────────────
+  const rowSelection: TableRowSelection<SimCard> = {
+    selectedRowKeys,
+    preserveSelectedRowKeys: true,
+    onChange: (keys, rows) => {
+      const selectedIds = new Set(keys.map(String));
+      setSelectedRowKeys(keys);
+      setSelectedSimsById((prev) => {
+        const next: Record<string, SimCard> = {};
+
+        for (const [id, sim] of Object.entries(prev)) {
+          if (selectedIds.has(id)) next[id] = sim;
+        }
+
+        for (const sim of [...rows, ...sims]) {
+          if (selectedIds.has(sim.id)) next[sim.id] = sim;
+        }
+
+        return next;
+      });
+    },
+  };
+
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportData, setExportData] = useState<SimCard[]>([]);
+  const [exportAllLoading, setExportAllLoading] = useState(false);
+
+  const handleExport = (exportAll: boolean) => {
+    if (!exportAll && selectedRowKeys.length === 0) {
+      message.warning("Vui lòng tích chọn ít nhất 1 SIM!");
+      return;
+    }
+    const selectedData = selectedRowKeys
+      .map((key) => selectedSimsById[String(key)])
+      .filter((sim): sim is SimCard => !!sim);
+    const data = exportAll ? sims : selectedData;
+
+    if (!exportAll && data.length === 0) {
+      message.warning("Không tìm thấy dữ liệu của các SIM đã chọn!");
+      return;
+    }
+
+    setExportData(data);
+    setExportModalOpen(true);
+  };
+
+  const handleExportAllDB = async () => {
+    setExportAllLoading(true);
+    try {
+      const total = simsData?.total ?? 0;
+      if (total === 0) {
+        message.warning("Không có dữ liệu để xuất!");
+        return;
+      }
+      const all: SimCard[] = [];
+      for (let page = 1; all.length < total; page += 1) {
+        const result = await simsApi.getList({ ...queryParams, page, pageSize: 500 });
+        if (!result.data.length || result.total !== total) {
+          throw new Error("Dữ liệu đã thay đổi trong lúc tải. Vui lòng xuất lại.");
+        }
+        all.push(...result.data);
+      }
+      if (all.length !== total || new Set(all.map((sim) => sim.id)).size !== total) {
+        throw new Error("Dữ liệu xuất không đầy đủ. Vui lòng thử lại.");
+      }
+      setExportData(all);
+      setExportModalOpen(true);
+    } catch {
+      message.error("Không thể tải dữ liệu!");
+    } finally {
+      setExportAllLoading(false);
+    }
+  };
+
+  // ── Column picker popover ─────────────────────────────────────────────
+  // (managed by useColumns hook — exposes `columnPickerButton`)
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
-        <Title level={3} style={{ margin: 0 }}>📱 Danh sách SIM M2M</Title>
-        <Space wrap>
-          <Tooltip title="Xuất tất cả SIM trong bộ lọc hiện tại">
-            <Button icon={<DownloadOutlined />} onClick={() => handleExport(true)}>
-              Xuất danh sách ({filteredSims.length})
-            </Button>
-          </Tooltip>
-          <Tooltip title="Xuất các SIM đang được tích chọn">
-            <Button
-              type="primary"
-              icon={<ExportOutlined />}
-              onClick={() => handleExport(false)}
-              disabled={selectedRowKeys.length === 0}
-            >
-              Xuất đã chọn{selectedRowKeys.length > 0 ? ` (${selectedRowKeys.length})` : ''}
-            </Button>
-          </Tooltip>
-        </Space>
+      {/* Header */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 16,
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        <Title level={3} style={{ margin: 0 }}>
+          📱 Danh sách SIM M2M
+        </Title>
       </div>
 
-      <Card style={{ marginBottom: 16 }}>
-        <Row gutter={[12, 12]} align="middle">
-          <Col xs={24} sm={12} md={6}>
-            <Input
-              placeholder="SĐT / mã sản phẩm / IMSI"
-              prefix={<SearchOutlined />}
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
-            />
-          </Col>
-          <Col xs={24} sm={12} md={5}>
-            <Select style={{ width: '100%' }} value={filterProductCode} onChange={setFilterProductCode}>
-              <Option value="all">Tất cả mã sản phẩm</Option>
-              {productCodes.map((c) => (
-                <Option key={c} value={c}>{c} ({countByCode[c]} SIM)</Option>
-              ))}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={5}>
-            <Select style={{ width: '100%' }} value={filterGroup} onChange={setFilterGroup}>
-              <Option value="all">Tất cả nhóm</Option>
-              {groups.map((g) => <Option key={g.id} value={g.id}>{g.name}</Option>)}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={5}>
-            <Select style={{ width: '100%' }} value={filterStatus} onChange={setFilterStatus}>
-              <Option value="all">Tất cả trạng thái</Option>
-              {Object.values(SimStatus).map((s) => <Option key={s} value={s}>{s}</Option>)}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={3}>
-            <Select style={{ width: '100%' }} value={sortUsage} onChange={setSortUsage} prefix={<FilterOutlined />}>
-              <Option value="none">Sắp xếp dung lượng</Option>
-              <Option value="asc">↑ Tăng dần</Option>
-              <Option value="desc">↓ Giảm dần</Option>
-            </Select>
-          </Col>
-        </Row>
+
+      {/* Filters */}
+      <Card style={{ marginBottom: 12 }}>
+        <Space wrap size="medium">
+          {filterToolbox}
+          {filterBar}
+        </Space>
       </Card>
 
-      <Row gutter={[8, 8]} style={{ marginBottom: 12 }}>
-        {productCodes.map((code) => (
-          <Col key={code}>
-            <Tag
-              color={filterProductCode === code ? 'blue' : 'default'}
-              style={{ cursor: 'pointer', padding: '4px 12px' }}
-              onClick={() => setFilterProductCode(filterProductCode === code ? 'all' : code)}
-            >
-              {code}: <strong>{countByCode[code]}</strong> SIM
-            </Tag>
-          </Col>
-        ))}
-      </Row>
-
+      {/* Table */}
       <Card>
-        <Text style={{ display: 'block', marginBottom: 12 }}>
-          Hiển thị <strong>{filteredSims.length}</strong> / {simsData?.total ?? sims.length} SIM
-          {selectedRowKeys.length > 0 && <Tag color="blue" style={{ marginLeft: 12 }}>Đang chọn {selectedRowKeys.length}</Tag>}
-        </Text>
+        <Flex
+          wrap
+          align="baseline"
+          justify="space-between"
+          gap={10}
+          style={{ marginBottom: 10 }}
+        >
+          <Space>
+            <Text style={{ display: "block" }}>
+              Hiển thị <strong>{sims.length}</strong> /{" "}
+              {simsData?.total ?? sims.length} SIM
+            </Text>
+
+            {selectedRowKeys.length > 0 && (
+              <>
+                <Tag color="blue" style={{ marginLeft: 10 }}>
+                  Đang chọn {selectedRowKeys.length}
+                </Tag>
+                <Tag
+                  color="default"
+                  style={{ cursor: "pointer" }}
+                  onClick={() => {
+                    setSelectedRowKeys([]);
+                    setSelectedSimsById({});
+                  }}
+                >
+                  Huỷ chọn
+                </Tag>
+              </>
+            )}
+          </Space>
+          <Space wrap>
+            {!!selectedRowKeys.length && (
+              <BulkChangeStatusButton
+                selectedRowKeys={selectedRowKeys}
+                setSelectedRowKeys={setSelectedRowKeys}
+              />
+            )}
+            <Tooltip title="Hủy hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                danger
+                icon={<StopOutlined />}
+                onClick={() => setBulkActionModal("cancel")}
+              >
+                Hủy SIM
+              </Button>
+            </Tooltip>
+            <Tooltip title="Tạm khoá hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                icon={<LockOutlined />}
+                onClick={() => setBulkActionModal("lock")}
+              >
+                Khoá SIM
+              </Button>
+            </Tooltip>
+            <Tooltip title="Chuyển trạng thái Chờ khoá hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                icon={<ClockCircleOutlined />}
+                onClick={() => setBulkActionModal("pendingLock")}
+              >
+                Chờ khoá SIM
+              </Button>
+            </Tooltip>
+            <Tooltip title="Chuyển trạng thái Chờ thu hồi hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                icon={<ClockCircleOutlined />}
+                onClick={() => setBulkActionModal("pendingRevoke")}
+              >
+                Chờ thu hồi SIM
+              </Button>
+            </Tooltip>
+            <Tooltip title="Chuyển trạng thái Chờ huỷ hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                icon={<ClockCircleOutlined />}
+                onClick={() => setBulkActionModal("pendingCancel")}
+              >
+                Chờ huỷ SIM
+              </Button>
+            </Tooltip>
+            <Tooltip title="Reset hàng loạt SIM theo số điện thoại/IMSI nội bộ">
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => setBulkActionModal("reset")}
+              >
+                Reset SIM
+              </Button>
+            </Tooltip>
+            {columnPickerButton}
+            <Tooltip title="Xuất toàn bộ dữ liệu theo bộ lọc hiện tại">
+              <Button
+                icon={<DownloadOutlined />}
+                loading={exportAllLoading}
+                onClick={handleExportAllDB}
+              >
+                Xuất toàn bộ dữ liệu
+              </Button>
+            </Tooltip>
+            <Tooltip title="Xuất các SIM đang được tích chọn">
+              <Button
+                type="primary"
+                icon={<ExportOutlined />}
+                onClick={() => handleExport(false)}
+                disabled={selectedRowKeys.length === 0}
+              >
+                Xuất đã chọn
+                {selectedRowKeys.length > 0
+                  ? ` (${selectedRowKeys.length})`
+                  : ""}
+              </Button>
+            </Tooltip>
+          </Space>
+        </Flex>
         <Table
-          dataSource={filteredSims}
+          dataSource={sims}
           columns={columns}
           rowKey="id"
-          size="middle"
-          scroll={{ x: 1400 }}
+          size="small"
+          scroll={{ x: "max-content" }}
           rowSelection={rowSelection}
-          rowClassName={(record) => (alertSimIds.has(record.id) ? 'row-alert' : '')}
-          pagination={{ pageSize: 10, showSizeChanger: true }}
-          loading={isLoading}
+          rowClassName={(record) =>
+            alertSimIds.has(record.id) ? "row-alert" : ""
+          }
+          pagination={{ ...pagination, total: simsData?.total ?? 0 }}
+          onChange={handleTableChange}
+          loading={isLoading || isFetching || isRefetching}
         />
       </Card>
 
       <style>{`
         .row-alert td { background-color: #fff2f0 !important; }
         .row-alert:hover td { background-color: #ffe7e7 !important; }
-        .sim-member-row-self td { background-color: #e6f4ff !important; font-weight: 600; }
       `}</style>
 
-      <SimMasterMembersModal sim={modalSim} onClose={() => setModalSim(null)} />
+      <SimMasterMembersModal
+        simId={modalSimId}
+        onClose={() => setModalSimId(null)}
+      />
+      <SimGroupMembersModal
+        groupId={groupModalId}
+        groupName={groupModalName}
+        onClose={() => {
+          setGroupModalId(null);
+          setGroupModalName(null);
+        }}
+      />
+      <ExportModal
+        open={exportModalOpen}
+        data={exportData}
+        onClose={() => setExportModalOpen(false)}
+      />
+      <BulkSimActionsModal
+        action={bulkActionModal ?? "cancel"}
+        open={bulkActionModal !== null}
+        onClose={() => setBulkActionModal(null)}
+      />
     </div>
   );
 };

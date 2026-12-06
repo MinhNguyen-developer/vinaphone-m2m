@@ -1,11 +1,8 @@
 /**
- * Format MB to human-readable string
+ * Format data usage in MB, matching Vinaphone units.
  */
 export function formatMB(mb: number): string {
-  if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(2)} GB`;
-  }
-  return `${mb} MB`;
+  return `${mb.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} MB`;
 }
 
 /**
@@ -20,11 +17,43 @@ export function getUsagePercent(usedMB: number, thresholdMB: number): number {
  * Get color based on usage percentage
  */
 export function getUsageColor(percent: number): string {
-  if (percent >= 90) return '#ff4d4f';
-  if (percent >= 70) return '#faad14';
-  return '#52c41a';
+  if (percent >= 90) return "#ff4d4f";
+  if (percent >= 70) return "#faad14";
+  return "#52c41a";
 }
 
+/**
+ * Get color based on remaining progress
+ */
+export function getProgressRemainingColor({
+  total,
+  used,
+}: {
+  total: number;
+  used: number;
+}): string {
+  const remaining = total - used;
+  const pct = total > 0 ? remaining / total : 0;
+  if (remaining === 0) return "#ff4d4f";
+  if (pct <= 0.2) return "#faad14";
+  return "#52c41a";
+}
+
+/**
+ * Get sim status color
+ */
+export function getSimStatusColor(status: number): string {
+  switch (status) {
+    case 1: // Mới
+      return "#1890ff";
+    case 2: // Đang hoạt động
+      return "#52c41a";
+    case 3: // Đã xác nhận
+      return "#faad14";
+    default:
+      return "#d9d9d9";
+  }
+}
 /**
  * Generate a unique ID
  */
@@ -33,16 +62,18 @@ export function generateId(): string {
 }
 
 /**
- * Format bytes to MB
+ * Format bytes to binary MB with two decimal places, matching Vinaphone.
  */
 export function bytesToMB(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
+  return Math.round((bytes / (1024 * 1024)) * 100) / 100;
 }
 
 /**
  * Get current month in YYYY-MM format
  */
-export function getCurrentMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+export function getCurrentMonth(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit",
+  }).formatToParts(now);
+  return `${parts.find(part => part.type === "year")!.value}-${parts.find(part => part.type === "month")!.value}`;
 }

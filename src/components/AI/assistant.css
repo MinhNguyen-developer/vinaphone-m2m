@@ -1,0 +1,361 @@
+.ai-entry {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.app-workspace {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.app-workspace-splitter {
+  height: 100%;
+}
+.app-dashboard-scroll {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ai-assistant-panel {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ant-color-bg-container, #fff);
+  border-left: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+.ai-assistant-panel[hidden] {
+  display: none;
+}
+.ai-chat-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.ai-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  border: 2px dashed var(--ant-color-primary, #1677ff);
+  border-radius: 8px;
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  pointer-events: none;
+}
+.ai-drop-overlay .anticon {
+  font-size: 32px;
+}
+.ai-activity-trace {
+  flex-shrink: 0;
+}
+.ai-activity-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-activity-list li {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.ai-activity-list li > span {
+  flex-shrink: 0;
+}
+.ai-activity-list li > div {
+  min-width: 0;
+}
+.ai-stream-draft {
+  border-style: dashed;
+}
+.ai-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-height: 56px;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+.ai-panel-header button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.ai-assistant-panel .ai-conversation-controls,
+.ai-assistant-panel .ai-composer,
+.ai-assistant-panel .ai-message-history {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.ai-message-history {
+  overscroll-behavior: contain;
+}
+.ai-assistant-drawer .ant-drawer-title {
+  min-width: 0;
+}
+.ai-assistant-drawer .ant-drawer-header {
+  flex-shrink: 0;
+}
+.ai-conversation-controls,
+.ai-composer {
+  padding: 16px 24px;
+  flex-shrink: 0;
+}
+.ai-conversation-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+.ai-conversation-heading,
+.ai-composer-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-message-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ai-loading {
+  padding: 32px;
+  text-align: center;
+}
+.ai-message {
+  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  border-radius: 8px;
+  padding: 12px 16px;
+  max-width: 100%;
+}
+.ai-message-user {
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  margin-left: 24px;
+}
+.ai-message-assistant {
+  background: var(--ant-color-bg-container, #fff);
+  margin-right: 24px;
+}
+.ai-message-meta {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.ai-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 0 !important;
+}
+.ai-processing {
+  padding: 8px 0;
+}
+.ai-message-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-export-columns {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ai-export-columns .ant-checkbox-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  width: 100%;
+}
+.ai-export-columns .ant-checkbox-wrapper {
+  min-height: 32px;
+  align-items: center;
+}
+.ai-action-card {
+  min-width: 0;
+  flex-shrink: 0;
+}
+.ai-action-card .ant-card-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-action-card .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-action-card .ant-card-head-title {
+  white-space: normal;
+}
+.ai-composer {
+  border-top: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.ai-composer .ant-form-item-label {
+  padding-bottom: 4px;
+}
+.ai-composer textarea {
+  font-size: 16px;
+}
+.ai-assistant-drawer button:focus-visible,
+.ai-assistant-drawer textarea:focus-visible,
+.ai-assistant-panel button:focus-visible,
+.ai-assistant-panel textarea:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 2px;
+}
+@media (max-width: 575px) {
+  .ai-conversation-controls,
+  .ai-composer {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .ai-message-history {
+    padding: 16px 12px;
+  }
+  .ai-message-user {
+    margin-left: 8px;
+  }
+  .ai-message-assistant {
+    margin-right: 8px;
+  }
+  .ai-message {
+    padding: 12px;
+  }
+  .ai-export-columns .ant-checkbox-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-action-card .ant-card-body {
+    padding: 12px;
+  }
+  .ai-assistant-drawer button {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-assistant-drawer *,
+  .ai-assistant-drawer *::before,
+  .ai-assistant-drawer *::after,
+  .ai-assistant-panel *,
+  .ai-assistant-panel *::before,
+  .ai-assistant-panel *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-height: 500px) {
+  .ai-conversation-controls {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    gap: 4px;
+  }
+  .ai-composer {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .ai-message-history {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+}
+.ai-session-actions,
+.ai-import-controls,
+.ai-action-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.ai-session-actions {
+  justify-content: space-between;
+}
+.ai-action-collapse {
+  margin-top: 12px;
+  min-width: 0;
+}
+.ai-action-summary {
+  overflow-wrap: anywhere;
+}
+.ai-action-summary .ant-typography {
+  white-space: normal;
+}
+.ai-action-collapse .ant-collapse-content-box {
+  padding: 0 !important;
+}
+.ai-action-collapse .ant-card {
+  border: 0;
+}
+@media (max-width: 575px) {
+  .ai-import-controls .ant-select {
+    min-width: 0 !important;
+    width: 100%;
+    flex-basis: 100%;
+  }
+}
+
+.ai-query-collapse,
+.ai-resource-choice {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.ai-query-card,
+.ai-query-card .ant-card-body,
+.ai-query-card .ant-space,
+.ai-query-card .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.ai-query-collapse .ant-collapse-content-box {
+  padding: 0 !important;
+}
+.ai-query-card .ant-pagination {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-resource-candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  width: 100%;
+}
+.ai-resource-candidate > div {
+  min-width: 0;
+  flex: 1;
+}
+.ai-resource-id {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ai-resource-choice .ant-card-head-title {
+  white-space: normal;
+}
