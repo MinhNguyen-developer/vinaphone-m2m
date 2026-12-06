@@ -15,13 +15,12 @@ import {
 } from "antd";
 import {
   MobileOutlined,
-  CheckCircleOutlined,
   WarningOutlined,
-  ThunderboltOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import { SimStatus } from "../types";
 import { formatMB } from "../utils";
+import { SIM_OPERATIONAL, SIM_PENDING_CONFIRMATION } from "../utils/constants";
 import SimStatusBadge from "../components/SIM/SimStatusBadge";
 import { useAllSims } from "../hooks/useSims";
 import { useTriggeredAlerts } from "../hooks/useAlerts";
@@ -46,8 +45,8 @@ const Dashboard: React.FC = () => {
 
   const total = overview?.totalSims ?? 0;
   const newSims = overview?.newSims ?? 0;
-  const active = overview?.needConfirmationSims ?? 0;
-  const confirmed = overview?.confirmedSims ?? 0;
+  const pendingConfirmation = overview?.needConfirmationSims ?? 0;
+  const operational = overview?.confirmedSims ?? 0;
 
   const ratingPlanTableData = useMemo(
     () =>
@@ -60,7 +59,7 @@ const Dashboard: React.FC = () => {
     [ratingPlanGroups],
   );
 
-  const recentActive = useMemo(
+  const recentPendingConfirmation = useMemo(
     () =>
       allSims
         .filter((s) => s.status === SimStatus.ACTIVE)
@@ -113,20 +112,20 @@ const Dashboard: React.FC = () => {
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="SIM đã xác nhận"
-                value={confirmed}
-                prefix={<CheckCircleOutlined />}
-                valueStyle={{ color: "#52c41a" }}
+                title={`SIM ${SIM_OPERATIONAL.label.toLowerCase()}`}
+                value={operational}
+                prefix={SIM_OPERATIONAL.icon}
+                valueStyle={{ color: SIM_OPERATIONAL.color }}
               />
             </Card>
           </Col>
           <Col xs={24} sm={12} lg={6}>
             <Card>
               <Statistic
-                title="SIM đang hoạt động (chờ xác nhận)"
-                value={active}
-                prefix={<ThunderboltOutlined />}
-                valueStyle={{ color: "#faad14" }}
+                title={`SIM ${SIM_PENDING_CONFIRMATION.label.toLowerCase()}`}
+                value={pendingConfirmation}
+                prefix={SIM_PENDING_CONFIRMATION.icon}
+                valueStyle={{ color: SIM_PENDING_CONFIRMATION.color }}
               />
             </Card>
           </Col>
@@ -183,19 +182,19 @@ const Dashboard: React.FC = () => {
                 />
               </div>
               <div style={{ marginBottom: 16 }}>
-                <Text>Đã hoạt động ({active} SIM)</Text>
+                <Text>{SIM_PENDING_CONFIRMATION.label} ({pendingConfirmation} SIM)</Text>
                 <Progress
-                  percent={Math.round((active / total) * 100) || 0}
-                  strokeColor="#faad14"
+                  percent={Math.round((pendingConfirmation / total) * 100) || 0}
+                  strokeColor={SIM_PENDING_CONFIRMATION.color}
                   status="active"
                   style={{ marginBottom: 8 }}
                 />
               </div>
               <div>
-                <Text>Đã xác nhận ({confirmed} SIM)</Text>
+                <Text>{SIM_OPERATIONAL.label} ({operational} SIM)</Text>
                 <Progress
-                  percent={Math.round((confirmed / total) * 100) || 0}
-                  strokeColor="#52c41a"
+                  percent={Math.round((operational / total) * 100) || 0}
+                  strokeColor={SIM_OPERATIONAL.color}
                 />
               </div>
               <div
@@ -218,7 +217,6 @@ const Dashboard: React.FC = () => {
             </Card>
           </Col>
 
-          {/* Recent Active SIMs */}
           <Col xs={24}>
             <Card
               title="⚡ SIM vừa kích hoạt (chờ xác nhận)"
@@ -229,7 +227,7 @@ const Dashboard: React.FC = () => {
               }
             >
               <Table
-                dataSource={recentActive}
+                dataSource={recentPendingConfirmation}
                 rowKey="id"
                 size="small"
                 pagination={false}
